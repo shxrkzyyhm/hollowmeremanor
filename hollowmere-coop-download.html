@@ -36,7 +36,7 @@ button:focus-visible,button:focus{outline:3px solid #ffd860}
 <div class="ui" id="boss"><span id="bname"></span><div><div id="bar"></div></div></div><div class="ui" id="scope"></div><button class="ui" id="nade">Bomb 3</button><div class="ui" id="vig"></div><div class="ui" id="dot"></div><div class="ui" id="msg"></div>
 <div class="ui" id="stick"><div id="knob"></div></div>
 <div class="ui" id="btns"><button id="aim">Aim</button><button id="swap">Swap</button><button id="cam">View</button><button id="rel">Reload</button><button id="heal">Herb</button><button id="fire">Fire</button></div>
-<button class="ui" id="use">Examine</button><div class="ui" id="panel"><p id="ptext"></p><div id="opts"></div></div><div class="ui" id="cover"><h1>Hollowmere Manor</h1><p id="story">The front door has sealed behind you. Its crest is missing.<br>Something in the house is still walking.</p><p>Left stick moves. Swipe the right side to look. Hold Fire to aim and shoot.<br>Keyboard: WASD, Space, R, H, C, E, Q, J and L to turn.<br>Turn your sound on.<br>Mouse: click to look, left fire, right aim, wheel swap.<br>G bomb, F aim, Esc frees the mouse.<br>Gamepad: sticks move and look, RT fire, LT aim,<br>A examine, B herb, X reload, Y swap, RB bomb, LB view.<br>Tap Examine near clues and locks.</p><p>Co-op: one player taps New code,<br>the other types that number.<br>Leave it empty to play alone.</p><div><input id="code" placeholder="Room code" maxlength="12" autocomplete="off" autocapitalize="off"><button id="make">New code</button></div><button id="go">Enter the manor</button></div>
+<button class="ui" id="use">Examine</button><div class="ui" id="panel"><p id="ptext"></p><div id="opts"></div></div><div class="ui" id="cover"><h1>Hollowmere Manor</h1><p id="story">The front door has sealed behind you. Its crest is missing.<br>Something in the house is still walking.</p><p>Left stick moves. Swipe the right side to look. Hold Fire to aim and shoot.<br>Keyboard: WASD, Space, R, H, C, E, Q, J and L to turn.<br>Turn your sound on.<br>Mouse: click to look, left fire, right aim, wheel swap.<br>H or middle click eats a herb.<br>G bomb, F aim, Esc frees the mouse.<br>Gamepad: sticks move and look, RT fire, LT aim,<br>A examine, B herb, X reload, Y swap, RB bomb, LB view.<br>Tap Examine near clues and locks.</p><p>Co-op: one player taps New code,<br>the other types that number.<br>Leave it empty to play alone.</p><div><input id="code" placeholder="Room code" maxlength="12" autocomplete="off" autocapitalize="off"><button id="make">New code</button></div><button id="go">Enter the manor</button></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
@@ -205,9 +205,9 @@ function door(x,fn){box(1.7,2.7,.14,0x5a3416,x,1.35,-6.76);box(1.9,.15,.18,0xd4a
 door(-6,()=>travel(70,'The armory. Take what you need.'));door(65,()=>travel(-6,'Back in the entrance hall.'));
 door(8.4,()=>travel(84,'The shooting range. Targets reset.'));door(79,()=>travel(8.4,'Back in the library.'));
 box(1.4,.8,.9,0x4a5230,74,.4,2);spots.push([74,2,()=>{res+=20;shells+=6;rr+=6;ar+=30;smgA+=hasSMG?60:0;magA+=hasMag?6:0;nades=3;sfx.reload();say('Restocked from the crate.')}]);
-function throwNade(){if(!on||paused)return;if(!nades)return say('No grenades. Try the armory crate.');nades--;const a=mode?yaw:heading,m=part(ball(.14),0x3a5a2a,P.position.x,1.4,P.position.z,S);m.v=new V(Math.sin(a)*8,3,Math.cos(a)*8);m.fuse=1;bombs.push(m);sfx.click()}
+function throwNade(){if(!on||paused)return;if(!nades)return say('No grenades. Try the armory crate.');nades--;const a=mode?yaw:heading,m=part(ball(.14),0x3a5a2a,P.position.x,1.4,P.position.z,S);m.v=new V(Math.sin(a)*8,3,Math.cos(a)*8);m.fuse=1;bombs.push(m);sfx.click();lastThrow=[++throws,m.position.x,m.position.z,m.v.x,m.v.z]}
 function nadeStep(dt){for(let i=bombs.length;i--;){const m=bombs[i];m.v.y-=12*dt;const x=m.position.x+m.v.x*dt,z=m.position.z+m.v.z*dt;if(free(x,z,.15)){m.position.x=x;m.position.z=z}m.position.y=Math.max(.15,m.position.y+m.v.y*dt);if(m.position.y<=.15)m.v.multiplyScalar(.9);
- if((m.fuse-=dt)<0){sfx.shotgun();sfx.thunder();torch.intensity=6;zs.forEach(z=>{if(z.hp>0&&z.position.distanceTo(m.position)<3.8)hurt(z,8)});spray(m.position);S.remove(m);bombs.splice(i,1)}}
+ if((m.fuse-=dt)<0){sfx.shotgun();sfx.thunder();torch.intensity=6;if(!m.ghost)zs.forEach(z=>{if(z.hp>0&&z.position.distanceTo(m.position)<3.8)hurt(z,8)});spray(m.position);S.remove(m);bombs.splice(i,1)}}
  $('nade').textContent='Bomb '+nades}
 const near=()=>spots.find(s=>Math.hypot(P.position.x-s[0],P.position.z-s[1])<2.1);
 const examine=()=>{const n=near();if(on&&!paused&&n)n[2]()};
@@ -370,7 +370,7 @@ function update(dt){
  if(p.z>5.8&&Math.abs(p.x)<1.6){if(crest){if(bolts>3){if(msgT<0){P.position.z=5.5;accuse()}}else if(gateW.visible){gateW.visible=gateE.visible=false;sfx.door();P.position.z=5.5;show('The crest turns, but four iron bolts hold the door. Iron gates grind open beyond the <b>dining room</b> and the <b>library</b>.')}else if(msgT<0)say('Bolts drawn: '+bolts+' of 4.')}else if(msgT<0)say('The door has an empty, crest-shaped slot.')}
  if(hp<=0)end('You died','The manor keeps another guest.');
  $('hp').textContent=hp>65?'Fine':hp>30?'Caution':'Danger';$('hp').style.color=hp>65?'#6fce6f':hp>30?'#e0b040':'#ff4a4a';
- $('ammo').textContent=gun===4?`SMG ${smgA}`:gun===5?`Magnum ${magA}`:gun===3?`Auto ${am} / ${ar}`:gun===2?`Rifle ${rr}`:gun?`Shells ${shells}`:`Rounds ${mag} / ${res}`;$('inv').textContent=(room?`Code ${joined} (${room.role()}), players ${1+others().length}. `:status)+`Herbs ${herbs}${key?', brass key':''}${crest?', crest':''}`;
+ $('ammo').textContent=gun===4?`SMG ${smgA}`:gun===5?`Magnum ${magA}`:gun===3?`Auto ${am} / ${ar}`:gun===2?`Rifle ${rr}`:gun?`Shells ${shells}`:`Rounds ${mag} / ${res}`;$('inv').textContent=(room?`Code ${joined} (${room.role()}), players ${1+others().length}. `:status)+`Herbs ${herbs}${window.matchMedia&&matchMedia('(pointer:fine)').matches?' (H to eat)':''}${key?', brass key':''}${crest?', crest':''}`;
 }
 const camT=new V();
 const inside=(x,z)=>(Math.abs(z)<6.8&&rooms.some(o=>Math.abs(x-o.x)<6.8))||(Math.abs(z)<1.4&&Math.abs(x)<48);
@@ -420,7 +420,7 @@ function pad(dt){if(paused||!on){mfire=false;if(document.pointerLockElement)docu
   if(hit(0))examine();if(hit(1))doHeal();if(hit(2))doReload();if(hit(3))swap();if(hit(5))throwNade();if(hit(4)||hit(8))$('cam').onpointerdown()}
  prev=down}
 // co-op over the artifact's live room: each player sends their own state
-let room=null,mine={},seen={},avatars={},netT=0;
+let throws=0,lastThrow=null,room=null,mine={},seen={},avatars={},netT=0;
 let lobby=null,joined='',status='';
 // room codes over PeerJS: the first player in holds the code and relays everyone's state
 lobby={join:(name,hosting)=>new Promise((done,fail)=>{
@@ -453,10 +453,11 @@ async function enterRoom(){const code=String($('code').value||'').toLowerCase().
 const others=()=>room?room.peers().filter(q=>!q.sameTab&&q.kind!=='agent'&&q.presence&&q.presence.g):[];
 function netStep(dt){if(!room)return;const list=others(),live={};
  list.forEach(q=>{const g=q.presence.g,id=q.peer;live[id]=1;if(!Number.isFinite(g.x)||!Number.isFinite(g.z))return;
-  let a=avatars[id];if(!a){a=avatars[id]=human(false,[0x8a3030,0x2f7a4a,0x7a5a9a,0xa07a20][Object.keys(avatars).length%4]);a.position.set(g.x,0,g.z);say('A survivor has joined you.')}
-  const dx=g.x-a.position.x,dz=g.z-a.position.z,moving=Math.hypot(dx,dz)>.08;a.position.x+=dx*.2;a.position.z+=dz*.2;a.rotation.y=+g.h||0;a.rotation.x=g.hp>0?0:-1.5;a.flash.visible=!!g.s;
+  let a=avatars[id];if(!a){a=avatars[id]=human(false,[0x8a3030,0x2f7a4a,0x7a5a9a,0xa07a20][Object.keys(avatars).length%4]);a.position.set(g.x,0,g.z);say('A survivor has joined you.');a.pistol.visible=false;a.guns=[P.pistol,longGun,rifleGun,arGun,smgGun,magGun].map(o=>{const c=o.clone();c.traverse(m=>m.layers.set(0));a.arms[1].add(c);return c})}
+  const dx=g.x-a.position.x,dz=g.z-a.position.z,moving=Math.hypot(dx,dz)>.08;a.position.x+=dx*.2;a.position.z+=dz*.2;a.rotation.y=+g.h||0;a.rotation.x=g.hp>0?0:-1.5;a.flash.visible=!!g.s;const w=a.guns[g.w]?+g.w:0;a.guns.forEach((c,i)=>c.visible=i===w);a.flash.position.y=[-1.3,-1.85,-2.2,-1.95,-1.45,-1.45][w];
   pose(a,moving?performance.now()/100:0,!!g.s);
   const got=seen[id]||(seen[id]={}),d=g.d||{};zs.forEach(z=>{const n=(+d[z.id]||0)-(got[z.id]||0);if(n>0){got[z.id]=(got[z.id]||0)+n;hurt(z,n,true)}});
+  const b=g.b;if(Array.isArray(b)&&b.length===5&&b.every(Number.isFinite)){if(got.bomb!==undefined&&got.bomb!==b[0]){const m=part(ball(.14),0x3a5a2a,b[1],1.4,b[2],S);m.v=new V(b[3],3,b[4]);m.fuse=1;m.ghost=true;bombs.push(m)}got.bomb=b[0]}else if(got.bomb===undefined)got.bomb=0;
   const F=g.f||{};
   if(F.clock&&!flags.clock)flags.clock=key=true;
   if(F.books&&!flags.books){flags.books=true;spawn(12,3)}
@@ -470,10 +471,10 @@ function netStep(dt){if(!room)return;const list=others(),live={};
  if((netT-=dt)>0)return;netT=.1;const z2={};
  if(!host)zs.forEach(z=>{if(z.hp>0&&!z.dummy)z2[z.id]=[Math.round(z.position.x*10),Math.round(z.position.z*10)]});
  const r=v=>Math.round(v*100)/100;
- room.presence({g:{x:r(P.position.x),z:r(P.position.z),h:r(heading),hp:Math.round(hp),s:aim||pfire||mfire?1:0,d:mine,z2,f:{clock:!!flags.clock,books:!!flags.books,crest,lib:!libDoor.visible,gates:!gateW.visible,lever:!!flags.lever,toys:!!flags.toys}}}).catch(()=>{})}
+ room.presence({g:{x:r(P.position.x),z:r(P.position.z),h:r(heading),hp:Math.round(hp),s:aim||pfire||mfire?1:0,d:mine,z2,w:gun,b:lastThrow,f:{clock:!!flags.clock,books:!!flags.books,crest,lib:!libDoor.visible,gates:!gateW.visible,lever:!!flags.lever,toys:!!flags.toys}}}).catch(()=>{})}
 // mouse: click to capture, move to look, left fire, right aim, wheel swaps
 let mfire=false;const cv=R.domElement;
-cv.addEventListener('mousedown',e=>{if(!on||paused)return;if(mode&&!document.pointerLockElement){try{const q=cv.requestPointerLock({unadjustedMovement:true});if(q)q.catch(()=>{const r=cv.requestPointerLock();if(r)r.catch(()=>{})})}catch(x){}}if(e.button===0)mfire=true;if(e.button===2&&mode===2)ads=true});
+cv.addEventListener('mousedown',e=>{if(!on||paused)return;if(mode&&!document.pointerLockElement){try{const q=cv.requestPointerLock({unadjustedMovement:true});if(q)q.catch(()=>{const r=cv.requestPointerLock();if(r)r.catch(()=>{})})}catch(x){}}if(e.button===1){e.preventDefault();doHeal()}if(e.button===0)mfire=true;if(e.button===2&&mode===2)ads=true});
 addEventListener('mouseup',e=>{if(e.button===0)mfire=false;if(e.button===2)ads=false});
 addEventListener('mousemove',e=>{if(document.pointerLockElement!==cv||Math.abs(e.movementX)>150||Math.abs(e.movementY)>150)return;const k=ads?[.5,.5,.3,.16][optics[gun]]:1;yaw-=e.movementX*.003*k;pitch=Math.max(-.6,Math.min(.6,pitch-e.movementY*.0025*k))});
 addEventListener('wheel',()=>{if(on&&!paused)swap()},{passive:true});
