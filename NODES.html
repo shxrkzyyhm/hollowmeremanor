@@ -50,6 +50,11 @@ body.touch #hint{display:none}
 #mpmsg,#plist{margin:6px 0 0!important}#maps.locked{opacity:.5;pointer-events:none}
 #menu,#mods{touch-action:pan-y}
 #toast{display:none;position:fixed;left:50%;top:64px;transform:translateX(-50%);background:var(--hudbg);color:#fff;padding:8px 14px;border-radius:10px;font-size:13px;white-space:nowrap}
+#dash{display:none;position:fixed;left:12px;top:calc(110px + env(safe-area-inset-top,0px));width:min(320px,calc(100% - 24px));max-height:55vh;overflow:auto;background:var(--panel);color:var(--ink);border-radius:14px;padding:10px;font-size:13px;box-sizing:border-box}
+body.play #dash.open{display:block}#dash [data-p]{display:none}#dash [data-p].on{display:block}
+#dash button{font:inherit;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:8px;padding:7px 10px;cursor:pointer;margin:2px}#dash button.on{background:var(--ink);color:#fff}
+#dash .log{height:150px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px;margin:6px 0;overflow-wrap:anywhere}#dash .log p{margin:0 0 5px}
+#dash form{display:flex;gap:4px}#dash form input{flex:1;min-width:0;margin:0}#tracks button{display:block;width:100%;text-align:left}
 </style>
 </head>
 <body>
@@ -67,8 +72,14 @@ body.touch #hint{display:none}
   <button class="mbtn" id="mm">Garage: build your own car or bike</button>
   <button id="go">Start driving</button>
 </div>
+<div id="dash" role="dialog" aria-label="Dashboard">
+<div class="tabs"><button data-t="music">Music</button><button data-t="ai">Assistant</button><button data-t="calls">MyCalls</button><button data-t="x" aria-label="Close dashboard">✕</button></div>
+<div data-p="music"><div id="tracks"></div><button id="stopm">Stop music</button></div>
+<div data-p="ai"><div class="log" id="ailog"></div><div id="chips"></div><form id="aif"><input class="in" id="aiin" maxlength="80" placeholder="Ask me something" aria-label="Ask the assistant" autocomplete="off"><button>Ask</button></form></div>
+<div data-p="calls"><p id="who"></p><div class="log" id="chlog"></div><form id="chf"><input class="in" id="chin" maxlength="140" placeholder="Message your room" aria-label="Message your room" autocomplete="off"><button>Send</button></form></div>
+</div>
 <div id="mods"></div><div id="toast"></div>
-<div id="top"><div id="hint">WASD / arrows, Space brakes, drag to look</div><button id="il" aria-label="Left indicator">◀ Q</button><button id="ir" aria-label="Right indicator">E ▶</button><button id="hz">Hazards (X)</button><button id="vb">View (C)</button><button id="fb">Flip (F)</button><button id="rb">Reset (R)</button><button id="sb">Sound on</button><button id="mb">Menu</button></div>
+<div id="top"><div id="hint">WASD / arrows, Space brakes, drag to look</div><button id="il" aria-label="Left indicator">◀ Q</button><button id="ir" aria-label="Right indicator">E ▶</button><button id="hz">Hazards (X)</button><button id="vb">View (C)</button><button id="db">Dashboard (T)</button><button id="fb">Flip (F)</button><button id="rb">Reset (R)</button><button id="sb">Sound on</button><button id="mb">Menu</button></div>
 <div id="hud"><span id="spd">0</span> km/h<span id="dm"></span></div>
 <div class="b" id="bl" style="left:16px;bottom:calc(90px + env(safe-area-inset-bottom,0px))">◀</div>
 <div class="b" id="br" style="left:90px;bottom:calc(90px + env(safe-area-inset-bottom,0px))">▶</div>
@@ -253,11 +264,11 @@ function posePerson(c,s,sp,steer,t){const p=c.rider,P=p.pts,set=(i,x,y,z)=>P[i].
     for(const[k,x]of[[0,-1],[1,1]]){const a=3+k*2,l=7+k*2;set(11+k,x*.21+ln,P[1].y,P[1].z);set(13+k,x*.13+ln*.4,P[0].y,-.4);
       set(a,x*(.34+tk*.02)+ln*.5,hb+.27-tk*.04,.17+tk*.06);set(a+1,x*.3,hb+.22,hz-steer*x*.08);
       const down=stop&&k===1;set(l,x*(down?.34:.27)+ln*(ln*x>0?2:0),down?hb-.25:hb-.05,down?0:.12);set(l+1,x*(down?.5:.27),down?.08:s.r,down?.05:-.04)}}
-  else{const x0=-s.W*.22,hz=(s.cb+s.cf)/2+.05,hy=s.hb+Math.min(.36,s.ch-.15),sw=-steer*.06*fast;
+  else{const x0=-s.W*.22,hz=(s.cb+s.cf)/2+.05,wz=Math.min(hz+.45,s.cf-.22),hy=s.hb+Math.min(.36,s.ch-.15),sw=-steer*.06*fast;
     set(0,x0,s.hb-.3,hz-.1);set(1,x0+sw*.5,s.hb+.08+breathe+bob,hz-.04);set(2,x0+sw,hy+breathe+bob,hz);
-    for(const[k,x]of[[0,-1],[1,1]]){const a=3+k*2,l=7+k*2,an=steer*1.4,hx=x*.17*Math.cos(an),hh=x*.17*Math.sin(an);
+    for(const[k,x]of[[0,-1],[1,1]]){const a=3+k*2,l=7+k*2,an=steer*1.4,hx=x*.17*Math.cos(an),hh=-x*.17*Math.sin(an);
       set(11+k,x0+x*.2+sw*.5,P[1].y,P[1].z);set(13+k,x0+x*.12,P[0].y,hz-.1);
-      set(a+1,x0+hx,s.hb+.07+hh,hz+.4);set(a,x0+x*.3,s.hb-.08+hh*.4,hz+.17);
+      set(a+1,x0+hx,s.hb+.07+hh,wz-.03);set(a,x0+x*.3,s.hb-.08+hh*.4,hz+.17);
       set(l,x0+x*.15,s.hb-.25,hz+.3);set(l+1,x0+x*.15,s.r,hz+.65)}}
   drawPerson(p,steer*.5)}
 // knocked off: the skeleton becomes a floppy ragdoll in world space
@@ -275,10 +286,11 @@ function stepDoll(c,dt){const p=c.rider;if(!c.off)return;p.acc=Math.min(p.acc+dt
   drawPerson(p)}
 function dropPerson(c){if(c&&c.rider&&c.rider.g.parent)c.rider.g.parent.remove(c.rider.g)}
 // amber indicator lamps at the four corners
-function addBlinkers(g,s){const grp=new THREE.Group(),side={'1':[],'-1':[]};g.add(grp);
+function addBlinkers(g,s){const side={},stem=mat(0x1b1d21);
   for(const x of[-1,1]){const m=mat(0xb86a00,{emissive:0xff9500,emissiveIntensity:0});side[x]=m;
-    for(const f of[-1,1]){const o=new THREE.Mesh(new THREE.BoxGeometry(s.bike?.11:.2,.11,.1),m);
-      s.bike?o.position.set(x*.34,s.hb-.06,f>0?s.L*.24:-s.L*.31-.25):o.position.set(x*((s.W-.4)/2-.02),s.hb-.17,f*(s.L/2+.07));grp.add(o)}}
+    for(const f of[-1,1]){const add=(w,h,d,ma,px,py,pz)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),ma);o.position.set(px,py,pz);g.add(o)};
+      if(s.bike){const y=s.hb-.06,z=f>0?s.L*.24:-s.L*.31-.2;add(.14,.035,.035,stem,x*.2,y,z);add(.08,.08,.08,m,x*.29,y,z)}
+      else add(.12,.11,.08,m,x*((s.W-.4)/2-.08),s.hb-(f>0?.24:.17),f*(s.L/2+.02))}}
   return side}
 // s: 1 left, -1 right, 2 hazards, 0 off
 function blink(c,sig,t){const on=Math.floor(t*3)%2===0;for(const x of[1,-1])c.lamps[x].emissiveIntensity=on&&(sig===x||sig===2)?3:0}
@@ -346,11 +358,22 @@ function buildCar(s){
   const add=(ge,m,x,y,z)=>{const o=new THREE.Mesh(tessellate(ge,.28),m);o.position.set(x,y,z);g.add(o);return o};
   const parts=[],part=(o,hp,glass)=>(parts.push({m:o,hp,glass}),o);
   for(const m of[paint,dark,glass,chrome,lamp,tail])m.vertexColors=true;paint.side=THREE.DoubleSide;
-  add(prof([[-L/2,y0],[L/2,y0],[L/2,hb-.2],[L/2-.6,hb],[-L/2+.2,hb],[-L/2,hb-.15]],BW-.32,.16,.06),paint,0,0,0);
+  add(prof([[-L/2,y0],[L/2,y0],[L/2,hb-.2],[L/2-.6,hb],[s.cf,hb],[s.cf,hb-.45],[s.cb,hb-.45],[s.cb,hb],[-L/2+.2,hb],[-L/2,hb-.15]],BW-.32,.16,.06),paint,0,0,0);
   add(bx(BW-.1,.2,L-.4),dark,0,y0,0);
   const topF=s.cf-s.ch*s.rake,topB=s.cb+s.ch*s.rr,roofZ=(topF+topB)/2;
-  add(prof([[s.cb,hb],[s.cf,hb],[topF,hb+s.ch],[topB,hb+s.ch]],BW-.26,.08),glass,0,0,0).geometry.computeBoundingBox();
-  const cabin=g.children[g.children.length-1];cabin.geometry.translate(0,-hb-s.ch/2,-(s.cb+s.cf)/2);cabin.position.set(0,hb+s.ch/2,(s.cb+s.cf)/2);part(cabin,1.1,true);
+  const pane=pts=>{const c=pts.reduce((m,p)=>[m[0]+p[0]/4,m[1]+p[1]/4,m[2]+p[2]/4],[0,0,0]),ge=new THREE.PlaneGeometry(1,1);
+    pts.forEach((p,i)=>ge.attributes.position.setXYZ(i,p[0]-c[0],p[1]-c[1],p[2]-c[2]));ge.computeVertexNormals();part(add(ge,glass,...c),1.1,true)};
+  const gx=BW/2-.06,top=hb+s.ch;
+  pane([[-gx,top,topF],[gx,top,topF],[-gx,hb,s.cf],[gx,hb,s.cf]]);
+  pane([[gx,top,topB],[-gx,top,topB],[gx,hb,s.cb],[-gx,hb,s.cb]]);
+  for(const x of[-gx,gx]){pane([[x,top,topB],[x,top,topF],[x,hb,s.cb],[x,hb,s.cf]]);
+    for(const[lo,hi]of[[s.cf,topF],[s.cb,topB]]){const o=add(bx(.07,Math.hypot(s.ch,hi-lo),.07),paint,x,hb+s.ch/2,(lo+hi)/2);o.rotation.x=Math.atan2(hi-lo,s.ch)}
+    add(rbox(.1,.5,s.cf-s.cb+.1,.03),paint,x*(hw-.06)/gx,hb-.23,(s.cf+s.cb)/2)}
+  // seats: two in front, and a back bench where there is room
+  const mid=(s.cb+s.cf)/2+.05,leather=mat(0x6b4a34,{roughness:.85,vertexColors:true});
+  const seat=(x,z,w)=>{add(rbox(w,.12,.44,.05),leather,x,hb-.37,z-.06);const back=add(rbox(w,.55,.11,.05),leather,x,hb-.1,z-.28);back.rotation.x=-.12};
+  for(const x of[-1,1]){seat(x*s.W*.22,mid,.46);add(rbox(.22,.15,.09,.04),leather,x*s.W*.22,hb+.22,mid-.32)}
+  if(mid-s.cb>1)seat(0,mid-.6,BW-.4);
   // thin panels that follow the body's own slope, so nothing hangs in the air
   const panel=(pts,hp)=>{const z=(pts[0][0]+pts[pts.length-1][0])/2,top=pts.map(p=>[p[0],p[1]+.068]),under=pts.map(p=>[p[0],p[1]+.03]).reverse(),ge=prof(top.concat(under),BW-.34,0);
     ge.translate(0,-hb,-z);part(add(ge,paint,0,hb,z),hp)};
@@ -359,7 +382,7 @@ function buildCar(s){
   for(const x of[-1,1])part(add(rbox(.04,hb-y0-.28,s.cf-s.cb-.3,.02),paint,x*(hw+.005),(hb+y0)/2,(s.cb+s.cf)/2),1.6);
   add(rbox(BW-.12,.13,topF-topB+.24,.065),paint,0,hb+s.ch+.02,roofZ);
   for(const x of[-1,1]){
-    add(bx(.05,s.ch,.09),paint,x*(BW/2-.05),hb+s.ch/2,(s.cb+s.cf)/2+.1);
+    add(bx(.05,s.ch,.09),paint,x*(BW/2-.05),hb+s.ch/2,(s.cb+s.cf)/2-.38);
     add(bx(.03,hb-y0-.25,.03),dark,x*(hw+.022),(hb+y0)/2,s.cb+.15);
     add(bx(.03,hb-y0-.25,.03),dark,x*(hw+.022),(hb+y0)/2,s.cf-.1);
     add(rbox(.03,.05,.22,.015),chrome,x*(hw+.032),hb-.15,s.cb+.55);
@@ -391,9 +414,18 @@ function buildCar(s){
   }
   g.rotation.order='YXZ';
   const rider=makePerson([0x2f4858,0x6b3f3f,0x3f5b3a][Math.floor(Math.random()*3)],0x3a2616,false);g.add(rider.g);
-  const inside=new THREE.Group(),wheel=new THREE.Mesh(new THREE.TorusGeometry(.17,.025,8,20),dark),dz=(s.cb+s.cf)/2+.45;
-  wheel.position.set(-s.W*.22,hb+.07,dz);const dash=new THREE.Mesh(bx(BW-.3,.07,.22),dark);dash.position.set(0,hb+.01,dz+.16);inside.add(wheel,dash);g.add(inside);
-  const c={g,wheels,front,tail,paint,parts,rider,wheel,off:false,lamps:addBlinkers(g,s)};posePerson(c,s,0,0,0);return c;
+  const inside=new THREE.Group(),wheel=new THREE.Group(),dz=Math.min((s.cb+s.cf)/2+.5,s.cf-.22),wx=-s.W*.22,wy=hb+.07;
+  const grip=mat(0x8a4b2a,{roughness:.9}),metal=mat(0xc9ced4,{metalness:.8,roughness:.3});
+  wheel.add(new THREE.Mesh(new THREE.TorusGeometry(.17,.022,8,28),dark));
+  for(const a of[0,Math.PI,-Math.PI/2]){const sp=new THREE.Mesh(bx(.16,.028,.018),metal);sp.position.set(Math.cos(a)*.08,Math.sin(a)*.08,0);sp.rotation.z=a;wheel.add(sp)}
+  for(const a of[-.45,Math.PI-.45]){const gr=new THREE.Mesh(new THREE.TorusGeometry(.17,.034,8,10,.9),grip);gr.rotation.z=a;wheel.add(gr)}
+  const hub=new THREE.Mesh(new THREE.CylinderGeometry(.05,.05,.04,14),dark);hub.rotation.x=Math.PI/2;wheel.add(hub);wheel.position.set(wx,wy,dz);
+  const dash=new THREE.Mesh(bx(BW-.16,.16,.22),dark),dashZ=s.cf-.1;dash.position.set(0,hb-.07,dashZ);
+  const dy=(hb-.06)-wy,len=Math.hypot(dy,dashZ-dz),column=new THREE.Mesh(bx(.06,.06,len),dark);column.position.set(wx,wy+dy/2,(dz+dashZ)/2);column.rotation.x=-Math.atan2(dy,dashZ-dz);
+  const screen=new THREE.Mesh(new THREE.PlaneGeometry(.34,.19),new THREE.MeshBasicMaterial({map:screenTex()}));screen.position.set(0,hb+.1,s.cf-.22);screen.rotation.y=Math.PI;
+  const bezel=new THREE.Mesh(bx(.37,.22,.03),dark);bezel.position.set(0,hb+.1,s.cf-.2);
+  inside.add(wheel,column,dash,bezel,screen);g.add(inside);
+  const c={g,wheels,front,tail,paint,parts,rider,wheel,screen,off:false,lamps:addBlinkers(g,s)};posePerson(c,s,0,0,0);return c;
 }
 
 // ---------- state ----------
@@ -456,7 +488,7 @@ addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'&&(e.target.type==='
   else if(e.code==='Enter'&&mode==='menu')setMode('play');
   if(e.code==='KeyR'&&mode==='play')resetRun();
   if(e.code==='KeyF'&&mode==='play')flip();
-  if(mode==='play'&&!e.repeat){if(e.code==='KeyQ')setSignal(1);if(e.code==='KeyE')setSignal(-1);if(e.code==='KeyX')setSignal(2);if(e.code==='KeyC')toggleView()}
+  if(mode==='play'&&!e.repeat){if(e.code==='KeyQ')setSignal(1);if(e.code==='KeyE')setSignal(-1);if(e.code==='KeyX')setSignal(2);if(e.code==='KeyC')toggleView();if(e.code==='KeyT')toggleDash()}
   if(e.code==='Space')e.preventDefault()});
 addEventListener('keyup',e=>keys[e.code]=false);
 if(matchMedia('(pointer:coarse)').matches)document.body.classList.add('touch');
@@ -756,7 +788,7 @@ function mpUI(){const on=!!room;$('mpjoin').style.display=on?'none':'';$('mproom
   if(on){$('rcode').textContent=room;$('plist').textContent=[myName()+' (you)',...[...others.values()].map(o=>o.name)].join(', ')}
   $('maps').classList.toggle('locked',on&&!isHost);cr.disabled=on;if(on)cr.checked=crash=true}
 
-function leave(msg){if(peer){const p=peer;peer=null;p.destroy()}hostConn=null;isHost=false;room='';clearInterval(netTimer);conns.clear();for(const id of[...others.keys()])dropPlayer(id);gone.clear();
+function leave(msg){chatLog=[];if(peer){const p=peer;peer=null;p.destroy()}hostConn=null;isHost=false;room='';clearInterval(netTimer);conns.clear();for(const id of[...others.keys()])dropPlayer(id);gone.clear();
   try{crash=localStorage.getItem('or_crash')!=='0'}catch(e){crash=true}cr.checked=crash;mpUI();status(msg||'')}
 
 function makePeer(id){return new Peer(id,Object.assign({debug:0},window.NODES_PEER||{}))}
@@ -769,7 +801,7 @@ function host(){if(typeof Peer==='undefined'){status('PeerJS did not load. Check
       c.on('data',m=>{if(!m||typeof m!=='object'||conns.get(id)!==c)return;c.seen=Date.now();m.id=id;
         if(m.t==='bye'){drop(id);return}
         if(m.t==='bump'){const to=m.to;if(to===0)onMsg(m);else conns.get(to)?.send(m);return}
-        if(['s','hit','reset','smash'].includes(m.t)){for(const[k,o]of conns)if(k!==id&&o.open)o.send(m);onMsg(m)}});
+        if(['s','hit','reset','smash','chat'].includes(m.t)){for(const[k,o]of conns)if(k!==id&&o.open)o.send(m);onMsg(m)}});
       c.on('close',()=>drop(id))})});
   p.on('disconnected',()=>{if(peer===p&&!p.destroyed)p.reconnect()});
   p.on('error',e=>{if(peer!==p)return;if(!room)leave('Could not create a room ('+e.type+'). Try again.')})}
@@ -809,6 +841,7 @@ function addHit(o,h,quiet){const p=arr(h&&h.p,3,10),d=arr(h&&h.d,3,1),a=num(h&&h
 
 function onMsg(m){const id=num(m.id,0,1e6,0);if(m.t==='left'){dropPlayer(m.id);return}
   if(m.t==='bump'){bumped(m);return}
+  if(m.t==='chat'){gotChat(m);return}
   if(m.t==='map'&&!isHost){gone.clear();selMap=Math.round(num(m.map,0,maps.length-1,0));applyMap();menuUI();if(mode==='play')resetRun();toast('Host changed the map');return}
   if(m.t==='smash'){const k=String(m.k).slice(0,40),v=arr(m.v,3,80);if(!v||gone.has(k))return;gone.add(k);for(const ch of chunks.values()){const ob=ch.obs.find(x=>x.key===k);if(ob){const d=V(...v),sp=d.length();smash(ch,ob,d.normalize(),sp,true);break}}return}
   const o=player(id);
@@ -852,6 +885,53 @@ $('hostb').onclick=host;$('joinb').onclick=()=>join(codeIn.value);
 codeIn.addEventListener('keydown',e=>{if(e.key==='Enter')join(codeIn.value)});
 $('leaveb').onclick=()=>leave('You left the room.');
 $('linkb').onclick=()=>{const u=location.href.split(/[?#]/)[0]+'?room='+room;(navigator.clipboard?navigator.clipboard.writeText(u):Promise.reject()).then(()=>status('Invite link copied.'),()=>status(u))};
+
+// ---------- dashboard ----------
+let scTex=null;
+function screenTex(){if(scTex)return scTex;const c=document.createElement('canvas');c.width=256;c.height=144;const x=c.getContext('2d');x.fillStyle='#10202e';x.fillRect(0,0,256,144);x.textAlign='center';x.font='bold 30px Verdana';x.fillStyle='#fff';x.fillText('NODES',128,48);
+  ['#e06a1b','#2a8f6f','#3a72c4'].forEach((k,i)=>{x.fillStyle=k;x.fillRect(14+i*80,70,68,56);x.fillStyle='#fff';x.font='bold 22px Verdana';x.fillText(['♪','AI','✆'][i],48+i*80,106)});return scTex=new THREE.CanvasTexture(c)}
+const dashEl=document.getElementById('dash');let tab2='music',song=-1,step=0,nextAt=0,chatLog=[];
+function showTab(t){if(t==='x'){dashEl.classList.remove('open');return}tab2=t;dashEl.classList.add('open');
+  dashEl.querySelectorAll('[data-p]').forEach(e=>e.classList.toggle('on',e.dataset.p===t));dashEl.querySelectorAll('[data-t]').forEach(e=>e.classList.toggle('on',e.dataset.t===t));if(t==='calls')drawChat()}
+function toggleDash(){dashEl.classList.contains('open')?showTab('x'):showTab(tab2)}
+// original loops: semitones from the root, null is a rest
+const SONGS=[{name:'Open Road',bpm:112,root:220,wave:'triangle',lead:[0,null,4,7,9,null,7,4,2,null,5,9,7,null,4,2],bass:[0,0,5,7]},
+ {name:'Night Lights',bpm:84,root:196,wave:'sine',lead:[7,null,null,10,12,null,10,null,3,null,null,5,7,null,5,3],bass:[0,-4,3,-2]},
+ {name:'Redline',bpm:140,root:165,wave:'square',lead:[0,0,12,0,10,0,7,null,3,3,15,3,12,10,7,5],bass:[0,0,3,-2]}];
+function tone(f,t,d,wave,vol){const o=ac.createOscillator(),g=ac.createGain();o.type=wave;o.frequency.value=f;g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+d)}
+setInterval(()=>{if(song<0||!ac||mode!=='play')return;const S=SONGS[song],len=30/S.bpm;if(nextAt<ac.currentTime)nextAt=ac.currentTime+.05;
+  while(nextAt<ac.currentTime+.3){const n=S.lead[step%16],f=k=>S.root*Math.pow(2,k/12);
+    if(!muted){if(n!==null)tone(f(n)*2,nextAt,len*1.6,S.wave,S.wave==='square'?.025:.07);if(step%2===0)tone(f(S.bass[(step>>2)%4])/2,nextAt,len*1.8,'triangle',.12)}
+    step++;nextAt+=len}},100);
+function play(i){audio();song=i;step=0;nextAt=0;document.querySelectorAll('#tracks button').forEach((b,k)=>b.classList.toggle('on',k===i))}
+SONGS.forEach((S,i)=>{const b=document.createElement('button');b.textContent='▶ '+S.name;b.onclick=()=>{b.blur();play(i)};document.getElementById('tracks').appendChild(b)});
+document.getElementById('stopm').onclick=e=>{e.target.blur();play(-1)};
+function line(id,who,text){const el=document.getElementById(id),p=document.createElement('p'),b=document.createElement('b');b.textContent=who+': ';p.append(b,text);el.appendChild(p);el.scrollTop=el.scrollHeight}
+// preset replies, matched by keyword
+const ANSWERS=[[/speed|fast/,()=>'You are doing '+document.getElementById('spd').textContent+' km/h.'],
+ [/damage|broke|repair/,()=>'Damage is at '+Math.round(dmg*100)+'%. Press R to repair.'],
+ [/control|key|how/,()=>'WASD drives, Space brakes, Q and E indicate, X hazards, C view, F flips, T opens this.'],
+ [/flip|stuck|fell|thrown/,()=>'Press F to get upright and back on board, or R to start again.'],
+ [/music|song/,()=>{play((song+1)%SONGS.length);return 'Playing '+SONGS[song].name+'.'}],
+ [/call|message|friend|chat/,()=>'Open MyCalls to message everyone in your room.'],
+ [/joke/,()=>'Why did the car take a nap? It was wheel tired.'],
+ [/hi\b|hello|hey/,()=>'Hello. Where are we heading?']];
+function ask(q){q=q.trim();if(!q)return;line('ailog','You',q);const hit=ANSWERS.find(a=>a[0].test(q.toLowerCase()));line('ailog','Assistant',hit?hit[1]():'I only know a few things. Try speed, damage, controls, music or a joke.')}
+for(const q of['Speed','Damage','Controls','Joke']){const b=document.createElement('button');b.textContent=q;b.onclick=()=>{b.blur();ask(q)};document.getElementById('chips').appendChild(b)}
+document.getElementById('aif').onsubmit=e=>{e.preventDefault();const i=document.getElementById('aiin');ask(i.value);i.value=''};
+// MyCalls: text chat with everyone in the room
+function drawChat(){document.getElementById('who').textContent=online()?'In room '+room+': '+([...others.values()].map(o=>o.name).join(', ')||'just you so far'):'Create or join a room from the menu to message people.';
+  const el=document.getElementById('chlog');el.textContent='';for(const[n,x]of chatLog)line('chlog',n,x)}
+function addChat(n,x){chatLog.push([n,x]);if(chatLog.length>50)chatLog.shift();drawChat()}
+function gotChat(m){const n=String(m.n||'Player').slice(0,14),x=String(m.x||'').slice(0,140);if(!x)return;addChat(n,x);if(!(dashEl.classList.contains('open')&&tab2==='calls'))toast('Message from '+n+(mode==='play'?' (T to read)':''))}
+document.getElementById('chf').onsubmit=e=>{e.preventDefault();const i=document.getElementById('chin'),x=i.value.trim();if(!x||!online())return;send({t:'chat',n:myName(),x});addChat('You',x);i.value=''};
+dashEl.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{b.blur();showTab(b.dataset.t)});
+dashEl.addEventListener('focusin',e=>{if(e.target.tagName==='INPUT')for(const k in keys)keys[k]=false});
+dashEl.addEventListener('keydown',e=>{if(e.key==='Escape'){e.target.blur();showTab('x')}});
+document.getElementById('db').onclick=e=>{e.target.blur();toggleDash()};
+// tap the screen on the dash in first person
+{let sx=0,sy=0;ren.domElement.addEventListener('pointerdown',e=>{sx=e.clientX;sy=e.clientY});
+  ren.domElement.addEventListener('pointerup',e=>{if(mode!=='play'||!fp||!car.screen||Math.hypot(e.clientX-sx,e.clientY-sy)>6)return;const r=new THREE.Raycaster();r.setFromCamera(new THREE.Vector2(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2),cam);if(r.intersectObject(car.screen).length)showTab(tab2)})}
 
 // ---------- loop ----------
 const spdEl=document.getElementById('spd');let last=performance.now();
