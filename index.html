@@ -1,0 +1,1463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Floodlight Football</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{overflow:hidden;background:#0c1a33;color:#f4f8f2;font:500 18px 'Barlow Condensed',system-ui,sans-serif}
+canvas{display:block}
+#menu{position:fixed;inset:0;display:grid;place-content:center;gap:12px;width:min(340px,90vw);margin:auto}
+h1{font-size:52px;line-height:.95}
+input,button{font:700 20px 'Barlow Condensed',system-ui,sans-serif;padding:11px 14px;border:2px solid #f4f8f2;border-radius:4px}
+input{background:#0c1a33;color:#f4f8f2}
+button{background:#f4f8f2;color:#0c1a33;cursor:pointer}
+:focus-visible{outline:3px solid #ffd23f;outline-offset:2px}
+#hud{position:fixed;top:10px;left:0;right:0;text-align:center;pointer-events:none;text-shadow:0 2px 4px #000}
+#score{font-size:44px;font-weight:700}
+#red{color:#ff7a59}#blue{color:#6ea8ff}
+#msg{position:fixed;top:30%;left:0;right:0;text-align:center;font-size:64px;font-weight:700;text-shadow:0 3px 8px #000;pointer-events:none}
+#bar{position:fixed;bottom:10px;left:10px;right:10px;display:flex;gap:12px;align-items:center;justify-content:space-between;text-shadow:0 1px 3px #000}
+#bar button{pointer-events:auto;font-size:16px;padding:6px 10px;text-shadow:none}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="menu">
+  <h1>Floodlight Football</h1>
+  <input id="name" maxlength="12" placeholder="Your name">
+  <button id="host">Create a room</button>
+  <input id="code" maxlength="5" placeholder="Room code">
+  <button id="join">Join room</button>
+  <p id="status" role="status">Up to 6 players. Keyboard required.</p>
+</div>
+<div id="hud" hidden>
+  <div id="score"><span id="red">Red 0</span> : <span id="blue">0 Blue</span></div>
+  <div id="clock"></div>
+</div>
+<div id="msg"></div>
+<div id="bar" hidden>
+  <span>Move: WASD or arrows. Kick: Space. Sprint: Shift.</span>
+  <button id="invite">Copy invite link</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/MaskPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const PREFIX='floodlight-fc-', L=25, W=16, BR=0.22, MATCH=180, DT=1/60;
+const GOAL_Z=-L, GOAL_HALF_W=3.66, GOAL_H=2.44, POST_R=0.07, FIELD_W=W*2, FIELD_L=58;
+const IS_TOUCH=matchMedia('(pointer: coarse)').matches;
+const scene=new THREE.Scene();
+const _CT = THREE.CanvasTexture;
+THREE.CanvasTexture = function(c){ const t = new _CT(c); t.encoding = THREE.sRGBEncoding; return t; };
+
+// ---------- dusk ----------
+scene.fog=new THREE.Fog(0x6b4a63,70,230);
+{ const c=document.createElement('canvas'); c.width=4; c.height=256; const g=c.getContext('2d'), gr=g.createLinearGradient(0,0,0,256);
+  [[0,'#141c45'],[.3,'#3b3a72'],[.41,'#8d5a83'],[.47,'#e37c62'],[.5,'#ffbd73'],[.54,'#6b4a63'],[1,'#1c1826']].forEach(s=>gr.addColorStop(...s));
+  g.fillStyle=gr; g.fillRect(0,0,4,256);
+  scene.add(new THREE.Mesh(new THREE.SphereGeometry(300,32,16), new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c),side:THREE.BackSide,fog:false}))); }
+const camera=new THREE.PerspectiveCamera(40,innerWidth/innerHeight,.1,500);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputEncoding=THREE.sRGBEncoding; renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.15;
+document.body.prepend(renderer.domElement);
+let composer=null, bloomPass=null, gradePass=null, cityStep;
+function resize(){ renderer.setSize(innerWidth,innerHeight); camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); if(composer) composer.setSize(innerWidth,innerHeight); }
+addEventListener('resize',resize); resize();
+scene.add(new THREE.HemisphereLight(0x9a9be0,0x3a2c28,.75));
+const sun=new THREE.DirectionalLight(0xffa466,1.35); sun.position.set(-30,20,-22); sun.castShadow=true; scene.add(sun);
+const fill=new THREE.DirectionalLight(0x8fa6ff,.35); fill.position.set(25,18,15); scene.add(fill);
+(function(){
+  sun.shadow.mapSize.set(IS_TOUCH ? 1024 : 2048, IS_TOUCH ? 1024 : 2048); const sc = sun.shadow.camera;
+  sc.left = -40; sc.right = 40; sc.top = 40; sc.bottom = -40; sc.near = 1; sc.far = 140; sun.shadow.bias = -0.0008;
+  sun.target.position.set(0,0,0); scene.add(sun.target);
+  try{
+    if(!THREE.EffectComposer || !THREE.UnrealBloomPass || !THREE.RenderPass || !THREE.ShaderPass) return;
+    const w = window.innerWidth, h = window.innerHeight, pr = renderer.getPixelRatio();
+    let rt; try{ rt = new THREE.WebGLMultisampleRenderTarget(w*pr, h*pr, {format:THREE.RGBAFormat}); rt.samples = IS_TOUCH ? 2 : 4; }catch(e){ rt = undefined; }
+    composer = new THREE.EffectComposer(renderer, rt);
+    if(composer.setPixelRatio) composer.setPixelRatio(pr);
+    composer.setSize(w,h);
+    composer.addPass(new THREE.RenderPass(scene, camera));
+    bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(w,h), 0.5, 0.55, 0.8);
+    bloomPass.strength = 0.35;
+    composer.addPass(bloomPass);
+    gradePass = new THREE.ShaderPass({
+      uniforms:{tDiffuse:{value:null}, time:{value:0}},
+      vertexShader:'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+      fragmentShader:`uniform sampler2D tDiffuse; uniform float time; varying vec2 vUv;
+        float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
+        void main(){
+          vec2 d = vUv-0.5; float r2 = dot(d,d); vec2 off = d*r2*0.014;
+          vec3 c = vec3(texture2D(tDiffuse, vUv+off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv-off).b);
+          c = pow(max(c,0.0), vec3(1.0/2.2));
+          c = mix(c, c*c*(3.0-2.0*c), 0.3);
+          float l = dot(c, vec3(0.299,0.587,0.114));
+          c *= mix(vec3(0.96,1.0,1.05), vec3(1.05,1.0,0.95), smoothstep(0.2,0.8,l));
+          c *= 1.0 - smoothstep(0.2,0.8,r2*2.0)*0.4;
+          c += (hash(vUv*vec2(1920.0,1080.0)+time)-0.5)*0.03;
+          gl_FragColor = vec4(c,1.0);
+        }`
+    });
+    gradePass.renderToScreen = true;
+    composer.addPass(gradePass);
+  }catch(e){ composer = null; }
+})();
+
+function makePitchTexture(a='#235f33', b='#1a4f2a', st=14, pat='stripes'){
+  const c = document.createElement('canvas');
+  c.width = 1024; c.height = Math.round(1024*(FIELD_L/FIELD_W));
+  const ctx = c.getContext('2d');
+  const stripes = st, sh = c.height/stripes;
+  ctx.fillStyle = a; ctx.fillRect(0, 0, c.width, c.height);
+  if(pat === 'stripes'){
+    for(let i=0;i<stripes;i++){ ctx.fillStyle = i%2===0 ? a : b; ctx.fillRect(0, i*sh, c.width, sh+1); }
+  } else if(pat === 'checker'){
+    const cs = c.width/Math.max(4, Math.round(stripes/2));
+    for(let y=0;y*cs<c.height;y++) for(let x=0;x*cs<c.width;x++){ ctx.fillStyle = (x+y)%2 ? b : a; ctx.fillRect(x*cs, y*cs, cs+1, cs+1); }
+  } else if(pat === 'diag'){
+    ctx.save(); ctx.translate(c.width/2, c.height/2); ctx.rotate(Math.PI/4);
+    const span = Math.hypot(c.width, c.height), n = Math.ceil(span/sh/1.0);
+    for(let i=-n;i<=n;i++){ ctx.fillStyle = i%2===0 ? a : b; ctx.fillRect(-span, i*sh, span*2, sh+1); }
+    ctx.restore();
+  } else if(pat === 'rings'){
+    const rs = c.width/Math.max(4, stripes/2), cy = c.height/2, maxR = Math.hypot(c.width/2, c.height/2) + rs;
+    for(let r=Math.ceil(maxR/rs); r>=0; r--){ ctx.fillStyle = r%2 ? b : a; ctx.beginPath(); ctx.arc(c.width/2, cy, r*rs, 0, Math.PI*2); ctx.fill(); }
+  }
+  for(let i=0;i<30000;i++){ // individual blades
+    const x = Math.random()*c.width, y = Math.random()*c.height, len = 3+Math.random()*7;
+    ctx.strokeStyle = 'hsla('+(95+Math.random()*30)+','+(40+Math.random()*25)+'%,'+(13+Math.random()*16)+'%,0.55)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(x+(Math.random()-0.5)*3, y-len); ctx.stroke();
+  }
+  for(let i=0;i<14;i++){ // subtle worn / lighter patches
+    const x = Math.random()*c.width, y = Math.random()*c.height, r = 60+Math.random()*120;
+    const g = ctx.createRadialGradient(x,y,0,x,y,r);
+    g.addColorStop(0,'rgba(120,130,60,0.10)'); g.addColorStop(1,'rgba(120,130,60,0)');
+    ctx.fillStyle = g; ctx.fillRect(x-r,y-r,r*2,r*2);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = 8;
+  return tex;
+}
+const lineMat = new THREE.MeshBasicMaterial({color:0xeef4ee, transparent:true, opacity:0.85});
+function addLine(w,d,x,z,ry){
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w,d), lineMat);
+  m.rotation.x = -Math.PI/2;
+  if(ry) m.rotation.z = ry;
+  m.position.set(x, 0.015, z);
+  scene.add(m);
+}
+function makeAdBoardCanvas(text, bg, fg){
+  const c = document.createElement('canvas'); c.width=256; c.height=96;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = bg; ctx.fillRect(0,0,c.width,c.height);
+  ctx.textBaseline = 'middle';
+  if(text === 'FriendSports'){ // sponsor logo: two linked rings + a two-tone italic wordmark
+    const dark = fg !== '#ffffff', accent = dark ? '#c4291c' : '#ffc83d';
+    ctx.font = 'italic 800 27px sans-serif'; ctx.textAlign = 'left';
+    const w1 = ctx.measureText('Friend').width, w2 = ctx.measureText('Sports').width, tot = 50 + w1 + w2, x0 = (c.width - tot)/2;
+    ctx.lineWidth = 5; ctx.strokeStyle = fg; ctx.beginPath(); ctx.arc(x0+14, 48, 13, 0, 7); ctx.stroke();
+    ctx.strokeStyle = accent; ctx.beginPath(); ctx.arc(x0+30, 48, 13, 0, 7); ctx.stroke();
+    ctx.fillStyle = fg; ctx.fillText('Friend', x0+50, 49); ctx.fillStyle = accent; ctx.fillText('Sports', x0+50+w1, 49);
+    return c;
+  }
+  ctx.fillStyle = fg; ctx.font = 'bold 30px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText(text, c.width/2, c.height/2);
+  return c;
+}
+let AD_TEXTS = [
+  {text:'FriendSports',  bg:'#1c3fae', fg:'#ffffff'},
+  {text:'FriendSports', bg:'#d9432f', fg:'#ffffff'},
+  {text:'FriendSports', bg:'#1c8a4a', fg:'#ffffff'},
+  {text:'FriendSports', bg:'#e8b23d', fg:'#1a1206'},
+  {text:'FriendSports',  bg:'#6a2fae', fg:'#ffffff'},
+];
+let SEAT_COL = '#141814';
+let CROWD_KITS = ['#d9432f','#d9432f','#d9432f','#2f6fd6','#2f6fd6','#2f6fd6','#f1f1ec','#1c1c1c'], CROWD_DENSITY = 1;
+function makeCrowdCanvas(){
+  const c = document.createElement('canvas'); c.width=1024; c.height=512;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = SEAT_COL; ctx.fillRect(0,0,c.width,c.height);
+  const kits = CROWD_KITS;
+  const skins = ['#f1c8a5','#e0ac82','#c68863','#a46b45','#7a4a2e','#5a3420'];
+  const hairs = ['#16110d','#2b1d12','#4a3322','#8a6a3a','#c9a05a','#777777'];
+  const rows = 17, rowH = c.height/rows;
+  for(let r=0;r<rows;r++){
+    const y = r*rowH + rowH*0.55, shade = 0.62 + 0.38*(r/(rows-1));
+    for(let x=-8 + (r%2)*11; x<c.width+12; x+=22){
+      ctx.fillStyle = SEAT_COL; ctx.fillRect(x-9, y+4, 18, 15); ctx.fillStyle = 'rgba(255,255,255,0.1)'; ctx.fillRect(x-9, y+4, 18, 3); // the seat itself
+      if(Math.random() > CROWD_DENSITY) continue; // empty seat
+      const fx = x + (Math.random()-0.5)*7, fy = y + (Math.random()-0.5)*4;
+      const kit = kits[Math.floor(Math.random()*kits.length)];
+      // raised arm / flag on a few fans
+      if(Math.random()<0.12){
+        ctx.strokeStyle = skins[Math.floor(Math.random()*skins.length)]; ctx.lineWidth = 3.2;
+        ctx.beginPath(); ctx.moveTo(fx+7,fy+8); ctx.lineTo(fx+12,fy-12); ctx.stroke();
+      }
+      // shoulders / torso
+      ctx.fillStyle = kit;
+      ctx.beginPath(); ctx.ellipse(fx, fy+13, 10.5, 12, 0, 0, Math.PI*2); ctx.fill();
+      if(Math.random()<0.1){ ctx.fillStyle = '#f4f4f0'; ctx.fillRect(fx-9, fy+9, 18, 3); } // scarf
+      // head + hair
+      ctx.fillStyle = skins[Math.floor(Math.random()*skins.length)];
+      ctx.beginPath(); ctx.arc(fx, fy, 5.8, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = hairs[Math.floor(Math.random()*hairs.length)];
+      ctx.beginPath(); ctx.arc(fx, fy-1.5, 5.9, Math.PI, Math.PI*2); ctx.fill();
+      // depth shading: back rows darker
+      ctx.fillStyle = 'rgba(0,0,0,'+(1-shade).toFixed(2)+')';
+      ctx.fillRect(fx-12, fy-8, 24, 30);
+    }
+    // seat-row shadow under each row
+    const g = ctx.createLinearGradient(0, r*rowH+rowH*0.85, 0, (r+1)*rowH);
+    g.addColorStop(0,'rgba(0,0,0,0)'); g.addColorStop(1,'rgba(0,0,0,0.45)');
+    ctx.fillStyle = g; ctx.fillRect(0, r*rowH+rowH*0.85, c.width, rowH*0.15+1);
+  }
+  return c;
+}
+function buildStand(w,h,x,y,z,rotY){
+  const tex = new THREE.CanvasTexture(makeCrowdCanvas());
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(Math.max(2, Math.round(w/9)), Math.max(1, Math.round(h/5)));
+  tex.anisotropy = 8;
+  const mat = new THREE.MeshStandardMaterial({map:tex, bumpMap:tex, bumpScale:1.4, roughness:1, emissive:0xffffff, emissiveMap:tex, emissiveIntensity:0.32});
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w,h), mat);
+  mesh.position.set(x,y,z);
+  mesh.rotation.y = rotY;
+  mesh.rotation.x = -0.1;
+  scene.add(mesh);
+  return mesh;
+}
+
+// ---------- pitch ----------
+const pitchTex=makePitchTexture();
+const pitch=new THREE.Mesh(new THREE.PlaneGeometry(FIELD_W+3,L*2+6), new THREE.MeshStandardMaterial({map:pitchTex,bumpMap:pitchTex,bumpScale:.9,roughness:.95}));
+pitch.rotation.x=-Math.PI/2; pitch.receiveShadow=true; scene.add(pitch);
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(400,400), new THREE.MeshStandardMaterial({color:0x14201a,roughness:1}));
+ground.rotation.x=-Math.PI/2; ground.position.y=-.02; scene.add(ground);
+const LW=.1;
+function ring(r,x,z,th,len){ const m=new THREE.Mesh(new THREE.RingGeometry(r-LW/2,r+LW/2,64,1,th,len),lineMat); m.rotation.x=-Math.PI/2; m.position.set(x,.016,z); scene.add(m); }
+addLine(LW,L*2,-W+.5,0); addLine(LW,L*2,W-.5,0); addLine(W*2-1,LW,0,0); ring(5,0,0,0,Math.PI*2);
+for(const s of [-1,1]){
+  addLine(W*2-1,LW,0,s*L);
+  addLine(18,LW,0,s*(L-9)); addLine(LW,9,-9,s*(L-4.5)); addLine(LW,9,9,s*(L-4.5));
+  addLine(10,LW,0,s*(L-3.5)); addLine(LW,3.5,-5,s*(L-1.75)); addLine(LW,3.5,5,s*(L-1.75));
+}
+// ad boards and crowd (the camera side is left open)
+const adMats=AD_TEXTS.map(a=>new THREE.MeshStandardMaterial({map:new THREE.CanvasTexture(makeAdBoardCanvas(a.text,a.bg,a.fg)),emissive:0x222222}));
+function board(x,z,ry){ const m=new THREE.Mesh(new THREE.PlaneGeometry(2.92,1),adMats[Math.abs(Math.round(x+z))%adMats.length]); m.position.set(x,.6,z); m.rotation.y=ry; scene.add(m); }
+for(let z=-27;z<=27;z+=3) board(-W-1.6,z,Math.PI/2);
+for(let x=-15;x<=15;x+=3){ board(x,-L-4.6,0); board(x,L+4.6,0); }
+// ---------- stadium bowl, from Touchline Manager ----------
+let bowl=null, bowlFans=[], sideFans=[], flashWas=null; const exitU={value:-1}, flashPoints={visible:false};
+function exitShader(sh){ // each fan stands, shuffles to the nearest stairway, then climbs away
+  sh.uniforms.uExit = exitU;
+  sh.vertexShader = 'attribute vec2 aExit;\nuniform float uExit;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+  float k = uExit - aExit.x;
+  if(uExit >= 0.0 && k > 0.0){
+    float side = abs(aExit.y)/1.5, a = min(k, side), b = max(k - side, 0.0);
+    transformed.y += 0.16 + abs(sin(k*9.0))*0.05 + b*0.64;
+    transformed.x += sign(aExit.y)*a*1.5;
+    transformed.z -= b*1.3;
+    if(b > 2.2) transformed = vec3(0.0);
+  }`);
+}
+const BOWL = {x:W+4, z0:-L-6, z1:L+6, r:6}; // front edge of the seating
+// points along the front edge, each with its outward direction, so a row further back is just p + n*d
+function bowlPath(){
+  const {x,z0,z1,r} = BOWL, out = []; let s = 0;
+  const push = (px,pz,nx,nz)=>out.push({px,pz,nx,nz});
+  const line = (ax,az,bx,bz,nx,nz)=>{ const n = Math.ceil(Math.hypot(bx-ax,bz-az)/4); for(let i=0;i<n;i++) push(ax+(bx-ax)*i/n, az+(bz-az)*i/n, nx, nz); };
+  const arc = (cx,cz,a0)=>{ for(let i=0;i<8;i++){ const a = a0 + i/8*Math.PI/2; push(cx+Math.cos(a)*r, cz+Math.sin(a)*r, Math.cos(a), Math.sin(a)); } };
+  line(-x+r,z0, x-r,z0, 0,-1); arc(x-r, z0+r, -Math.PI/2);
+  line(x,z0+r, x,z1-r, 1,0);   arc(x-r, z1-r, 0);
+  line(x-r,z1, -x+r,z1, 0,1);  arc(-x+r, z1-r, Math.PI/2);
+  line(-x,z1-r, -x,z0+r, -1,0); arc(-x+r, z0+r, Math.PI);
+  out.push(Object.assign({}, out[0]));
+  return out;
+}
+// a continuous band round the bowl between two (distance back, height) profile points
+function bowlBand(path, d0, y0, d1, y1, mat, parent){
+  const v = [];
+  for(let i=0;i<path.length-1;i++){
+    const a = path[i], b = path[i+1];
+    const A = [a.px+a.nx*d0, y0, a.pz+a.nz*d0], B = [b.px+b.nx*d0, y0, b.pz+b.nz*d0];
+    const C = [b.px+b.nx*d1, y1, b.pz+b.nz*d1], D = [a.px+a.nx*d1, y1, a.pz+a.nz*d1];
+    v.push(...A,...B,...C, ...A,...C,...D);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v,3)); g.computeVertexNormals();
+  const m = new THREE.Mesh(g, mat); m.receiveShadow = true; parent.add(m); return m;
+}
+function mergeBoxes(list){
+  const pos = [], nor = [];
+  list.forEach(([w,h,d,x,y,z])=>{ const g = new THREE.BoxGeometry(w,h,d).toNonIndexed(); g.translate(x,y,z); pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array); g.dispose(); });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos,3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor,3)); return g;
+}
+// every seat place in one row; a gap every 11 m is a stairway
+function rowSeats(path, d, gap, onSeat, onStep){
+  let s = 0, next = gap/2;
+  for(let i=0;i<path.length-1;i++){
+    const a = path[i], b = path[i+1];
+    const ax = a.px+a.nx*d, az = a.pz+a.nz*d, bx = b.px+b.nx*d, bz = b.pz+b.nz*d, len = Math.hypot(bx-ax, bz-az);
+    while(next <= s+len){
+      const u = (next-s)/len, x = ax+(bx-ax)*u, z = az+(bz-az)*u, nx = a.nx+(b.nx-a.nx)*u, nz = a.nz+(b.nz-a.nz)*u, face = Math.atan2(-nx,-nz);
+      const ph = next % 11; if(ph < 1.3) onStep(x, z, face); else onSeat(x, z, face, ph < 6.15 ? 0.65-ph : 11.65-ph); // last value: way to the nearest stairway
+      next += gap;
+    }
+    s += len;
+  }
+}
+function buildBowl(o){
+  if(bowl){ scene.remove(bowl); bowl.traverse(m=>{ if(m.geometry) m.geometry.dispose(); if(m.material) m.material.dispose(); }); }
+  bowl = new THREE.Group(); scene.add(bowl); bowlFans = []; sideFans = []; exitU.value = -1; flashWas = null;
+  const std = (c,r,m)=>new THREE.MeshStandardMaterial({color:c, roughness:r, metalness:m||0, side:THREE.DoubleSide});
+  flashPoints.visible = !o.small;
+  if(o.small){ // two little touchline stands, nothing behind the goals
+    const X = Math.max(...bowlPath().map(a=>Math.abs(a.px))) - 1, mid = (GOAL_Z+FAR_Z)/2;
+    const box = (w,h,d,c,x,y,z)=>{ const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), std(c,0.9)); m.position.set(x,y,z); bowl.add(m); };
+    [-1,1].forEach(s=>{ for(let row=0;row<3;row++){ const x = s*(X+row*0.8), h = 0.35+row*0.35; box(0.8,h,20,0x777c78,x,h/2,mid);
+      for(let i=0;i<26;i++){ const z = mid-9.5+i*0.76; if(Math.random()<0.8){ const g = new THREE.Group(); bowl.add(g);
+        const part = (w,ph,d,c,y)=>{ const m = new THREE.Mesh(new THREE.BoxGeometry(w,ph,d), std(c,0.9)); m.position.set(x,y,z); g.add(m); };
+        part(0.3,0.55,0.4,new THREE.Color(o.crowd[Math.floor(Math.random()*o.crowd.length)]).getHex(),h+0.3); part(0.22,0.22,0.22,0xc68863,h+0.72);
+        sideFans.push({g, s, h, t:0.3+Math.random()*8}); } } } });
+    if(o.roof) [-1,1].forEach(s=>{ const m = new THREE.Mesh(new THREE.BoxGeometry(3.6+(o.rain?o.roof*1.3:0),0.14,21.6), std(0x98a3a9,0.55,0.35)); m.position.set(s*(X+0.8),3.2,mid); m.rotation.z = s*0.1; bowl.add(m);
+      for(let i=0;i<5;i++) box(0.14,3.35,0.14,0x9aa3a8, s*(X+2.35), 1.675, mid-10.4+i*5.2); });
+    return;
+  }
+  const conc = std(0x5d625f, 0.95), riser = std(0x3d423f, 0.95), wallM = std(0x23282a, 0.8), stepM = std(0xb9bdb6, 0.9), steel = std(0x9aa3a8, 0.45, 0.6), roofM = std(0x98a3a9, 0.55, 0.35);
+  const led = new THREE.MeshBasicMaterial({color:0xdfe8ff, side:THREE.DoubleSide});
+  const path = bowlPath(), D = 0.85, gap = IS_TOUCH ? 0.72 : 0.62;
+  const tiers = [{d:0, y:1.15, rows:12, rise:0.42}];
+  if(o.stands > 0) tiers.push({d:9.4, y:8.4, rows:[0,6,11,16,21][o.stands], rise:0.58}); // the upper tier overhangs the back of the lower one
+  const rows = [];
+  bowlBand(path, 0, 0, 0, tiers[0].y, wallM, bowl);                                      // perimeter wall
+  bowlBand(path, -0.02, tiers[0].y-0.16, -0.02, tiers[0].y-0.04, led, bowl);
+  tiers.forEach((t,ti)=>{
+    for(let i=0;i<t.rows;i++){
+      const d = t.d + i*D, y = t.y + i*t.rise;
+      if(i) bowlBand(path, d, y-t.rise, d, y, riser, bowl);
+      bowlBand(path, d, y, d+D, y, conc, bowl);
+      rows.push({d, y, rise:t.rise, upper:ti>0});
+    }
+    t.backD = t.d + t.rows*D; t.top = t.y + (t.rows-1)*t.rise;
+    bowlBand(path, t.backD, ti ? t.y-1.1 : 0, t.backD, t.top+1.3, wallM, bowl);          // back wall
+    if(ti){ // balcony fascia with a lit ribbon, the underside, and the columns holding it up
+      bowlBand(path, t.d, t.y-1.1, t.d, t.y+0.1, wallM, bowl);
+      bowlBand(path, t.d-0.03, t.y-0.75, t.d-0.03, t.y-0.35, led, bowl);
+      bowlBand(path, t.d, t.y-1.1, t.backD, t.y-1.1+(t.rows-1)*t.rise, riser, bowl);
+    }
+  });
+  // what has been built on each stand
+  const sides = o.sides || {}, {x:BX, z0, z1, r} = BOWL;
+  const ENDS = {home:[-BX+r,z0, BX-r,z0, 0,-1], away:[BX-r,z1, -BX+r,z1, 0,1], main:[-BX,z1-r, -BX,z0+r, -1,0], east:[BX,z0+r, BX,z1-r, 1,0]};
+  const sidePath = k=>{ const [ax,az,bx,bz,nx,nz] = ENDS[k], n = Math.ceil(Math.hypot(bx-ax,bz-az)/4); return Array.from({length:n+1}, (_,i)=>({px:ax+(bx-ax)*i/n, pz:az+(bz-az)*i/n, nx, nz})); };
+  const base = tiers[tiers.length-1], built = {};
+  let highest = base.top;
+  for(const k in ENDS){
+    const x = sides[k]; if(!x) continue;
+    const sp = sidePath(k), b = built[k] = {sp, x, back:base.backD, top:base.top};
+    if(x.tier){
+      const y0 = base.top+1.9, n = 4*x.tier, rise = 0.58;
+      for(let i=0;i<n;i++){ const d = base.backD+i*D, y = y0+i*rise; if(i) bowlBand(sp, d, y-rise, d, y, riser, bowl); bowlBand(sp, d, y, d+D, y, conc, bowl); rows.push({d, y, rise, upper:true, only:sp}); }
+      b.back = base.backD+n*D; b.top = y0+(n-1)*rise; highest = Math.max(highest, b.top);
+      bowlBand(sp, base.backD, base.top+0.8, base.backD, y0, wallM, bowl);
+      bowlBand(sp, base.backD-0.03, y0-0.75, base.backD-0.03, y0-0.35, led, bowl);
+      bowlBand(sp, b.back, 0, b.back, b.top+1.3, wallM, bowl);
+      [0, sp.length-1].forEach(j=>{ const p = sp[j], m = new THREE.Mesh(new THREE.BoxGeometry(0.4, b.top+1.3, 0.4), steel); m.position.set(p.px+p.nx*b.back, (b.top+1.3)/2, p.pz+p.nz*b.back); bowl.add(m); });
+    }
+    if(x.seat) bowlBand(sp, -0.05, 0.05, -0.05, tiers[0].y-0.2, std(new THREE.Color(x.seat).convertSRGBToLinear(), 0.8), bowl);
+    if(x.comfort) bowlBand(sp, -0.09, tiers[0].y-0.04, -0.09, tiers[0].y+0.1*x.comfort, new THREE.MeshBasicMaterial({color:new THREE.Color('#f2c230').convertSRGBToLinear(), side:THREE.DoubleSide}), bowl);
+  }
+  if(o.flags) addFlags(bowl,path,o.flags,tiers);
+  // supporters and seats, in blocks so that anything off screen is skipped
+  const seatGeo = mergeBoxes([[0.46,0.07,0.4,0,0.36,0],[0.46,0.46,0.07,0,0.6,-0.22],[0.08,0.34,0.08,0,0.17,-0.08]]);
+  const bodyGeo = new THREE.CylinderGeometry(0.15,0.21,0.52,6); bodyGeo.translate(0,0.66,-0.02); bodyGeo.scale(1,1,0.75);
+  const headGeo = new THREE.IcosahedronGeometry(0.135,0); headGeo.translate(0,1.06,0);
+  const armGeo = mergeBoxes([[0.08,0.52,0.08,-0.23,1.06,0],[0.08,0.52,0.08,0.23,1.06,0]]);
+  const lin = c=>new THREE.Color(c).convertSRGBToLinear();
+  const seatC = lin(SEAT_COL === '#141814' ? '#48534e' : SEAT_COL), kits = CROWD_KITS.map(lin);
+  const skins = ['#f1c8a5','#e0ac82','#c68863','#a46b45','#7a4a2e','#5a3420'].map(lin);
+  const lam = ()=>new THREE.MeshLambertMaterial({color:0xffffff, emissive:0x0c0c0c});
+  const blocks = {}, steps = [];
+  const blockOf = (x,z,up)=>{ const k = (up?'u':'l') + (x<-15?0:x>15?2:1) + ':' + Math.floor((z+60)/36); return blocks[k] || (blocks[k] = {seats:[], fans:[]}); };
+  rows.forEach(r=>rowSeats(r.only || path, r.d + D*0.55, gap, (x,z,f,walk)=>{
+    const b = blockOf(x,z,r.upper), q = [x, r.y, z, f, 0.3 + Math.pow(Math.random(),1.3)*9, walk]; b.seats.push(q);
+    if(Math.random() < CROWD_DENSITY) b.fans.push(q);
+  }, (x,z,f)=>steps.push([x, r.y, z, f, r.rise])));
+  const M = new THREE.Object3D();
+  const inst = (geo, mat, list, colour, tag)=>{
+    const g = geo.clone(), m = new THREE.InstancedMesh(g, mat, list.length), box = new THREE.Box3(), p = new THREE.Vector3();
+    list.forEach((q,i)=>{ M.position.set(q[0],q[1],q[2]); M.rotation.set(0,q[3],0); M.updateMatrix(); m.setMatrixAt(i, M.matrix); if(colour) m.setColorAt(i, colour(i)); box.expandByPoint(p.set(q[0],q[1],q[2])); });
+    g.boundingSphere = box.getBoundingSphere(new THREE.Sphere()); g.boundingSphere.radius += 6;
+    if(tag){ g.setAttribute('aExit', new THREE.InstancedBufferAttribute(new Float32Array(list.flatMap(q=>[q[4], q[5]])), 2)); mat.onBeforeCompile = exitShader; }
+    bowl.add(m); if(tag) bowlFans.push({m, tag}); return m;
+  };
+  Object.values(blocks).forEach((b,bi)=>{
+    const standAt = q=>{ const dz = Math.max(BOWL.z0-q[2], q[2]-BOWL.z1), dx = Math.abs(q[0])-BOWL.x; return dz > dx ? (q[2] < 42 ? 'home' : 'away') : (q[0] < 0 ? 'main' : 'east'); };
+    inst(seatGeo, lam(), b.seats, i=>{ const c = (sides[standAt(b.seats[i])]||{}).seat; return c ? lin(c === '#141814' ? '#48534e' : c) : seatC; });
+    if(!b.fans.length) return;
+    const shirts = b.fans.map(()=>kits[Math.floor(Math.random()*kits.length)]);
+    inst(bodyGeo, lam(), b.fans, i=>shirts[i], bi+1);
+    inst(headGeo, lam(), b.fans, ()=>skins[Math.floor(Math.random()*skins.length)], bi+1);
+    const up = b.fans.map((q,i)=>i).filter(()=>Math.random()<0.08); // a few with their arms in the air
+    if(up.length) inst(armGeo, lam(), up.map(i=>b.fans[i]), j=>shirts[up[j]], bi+1);
+  });
+  // stairways: two pale steps per row
+  const stair = new THREE.InstancedMesh(new THREE.BoxGeometry(gap*1.05,1,D/2), stepM, steps.length*2);
+  steps.forEach((q,i)=>{ for(let k=0;k<2;k++){
+    const h = q[4]*(k+1)/2, back = D*0.55 - D/4 - k*D/2; // towards the pitch is +, up the stand is -
+    M.position.set(q[0]+Math.sin(q[3])*back, q[1]-q[4]+h/2+0.01+q[4]*0.5, q[2]+Math.cos(q[3])*back); M.rotation.set(0,q[3],0); M.scale.set(1, Math.max(0.05,h*0.5), 1); M.updateMatrix(); stair.setMatrixAt(i*2+k, M.matrix);
+  }});
+  M.scale.set(1,1,1); stair.frustumCulled = false; bowl.add(stair);
+  // front rail
+  bowlBand(path, 0.05, tiers[0].y+0.75, 0.05, tiers[0].y+0.82, steel, bowl);
+  const top = tiers[tiers.length-1], posts = [];
+  for(let i=0;i<path.length-1;i+=3) posts.push(path[i]);
+  const column = (d, y0, y1, r)=>{ const g = new THREE.CylinderGeometry(r,r,y1-y0,8), m = new THREE.InstancedMesh(g, steel, posts.length);
+    posts.forEach((a,i)=>{ M.position.set(a.px+a.nx*d, (y0+y1)/2, a.pz+a.nz*d); M.rotation.set(0,0,0); M.updateMatrix(); m.setMatrixAt(i, M.matrix); }); m.frustumCulled = false; bowl.add(m); };
+  if(o.stands > 0) column(tiers[1].d + 0.9, tiers[0].y + 10*tiers[0].rise, tiers[1].y - 0.9, 0.13);
+  if(o.roof){
+    const front = -0.8, back = top.backD + 0.6, ry = highest + 4.2;
+    bowlBand(path, front, ry, back, ry+1.1, roofM, bowl);
+    bowlBand(path, front, ry-0.45, front, ry+0.05, wallM, bowl);
+    bowlBand(path, front-0.02, ry-0.36, front-0.02, ry-0.24, led, bowl);
+    column(back-0.15, top.top+1.2, ry+1.1, 0.16);
+    const beam = new THREE.InstancedMesh(new THREE.BoxGeometry(0.14,0.28,1), steel, posts.length); // rafters
+    posts.forEach((a,i)=>{ const len = Math.hypot(back-front, 1.1), mid = (front+back)/2;
+      M.position.set(a.px+a.nx*mid, ry+0.36, a.pz+a.nz*mid); M.rotation.set(-Math.atan2(1.1, back-front), Math.atan2(a.nx,a.nz), 0, 'YXZ'); M.rotation.order = 'YXZ'; M.scale.set(1,1,len); M.updateMatrix(); beam.setMatrixAt(i, M.matrix); });
+    M.scale.set(1,1,1); M.rotation.order = 'XYZ'; beam.frustumCulled = false; bowl.add(beam);
+    if(o.rain) extendRoof(path, front, ry, ROOF_REACH[o.roof]);
+  }
+  for(const k in built){ // canopies and banners
+    const {sp, x, back, top:t} = built[k], ry = (o.roof ? highest : t) + 4.2, mid = sp[Math.floor(sp.length/2)];
+    if(x.canopy && !o.roof){
+      bowlBand(sp, back*0.3, ry, back+0.6, ry+1, roofM, bowl); bowlBand(sp, back*0.3, ry-0.4, back*0.3, ry+0.05, wallM, bowl);
+      sp.forEach((p,i)=>{ if(i%3) return; const m = new THREE.Mesh(new THREE.CylinderGeometry(0.16,0.16,ry+1,8), steel); m.position.set(p.px+p.nx*(back+0.4), (ry+1)/2, p.pz+p.nz*(back+0.4)); bowl.add(m); });
+    }
+    if(x.banner){
+      const c = document.createElement('canvas'); c.width = 1024; c.height = 128; const g = c.getContext('2d'), kit = G.kit.home;
+      g.fillStyle = kit.c1; g.fillRect(0,0,1024,128); g.strokeStyle = kit.c2; g.lineWidth = 14; g.strokeRect(7,7,1010,114);
+      g.fillStyle = inkOn(kit.c1)[0]; g.font = '800 70px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText((x.name || o.club+' '+STANDS[k]).toUpperCase(), 512, 68, 960);
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(24,3), new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c)}));
+      m.position.set(mid.px+mid.nx*(back-0.15), t+2.4, mid.pz+mid.nz*(back-0.15)); m.rotation.y = Math.atan2(-mid.nx, -mid.nz); bowl.add(m);
+    }
+  }
+}
+
+buildBowl({stands:2, roof:1, rain:false, sides:{}, flags:null, small:false});
+{ const m=new THREE.Mesh(new THREE.PlaneGeometry(W*2+8,L*2+12), new THREE.MeshStandardMaterial({color:0x1d4f52,roughness:1})); m.rotation.x=-Math.PI/2; m.position.y=-.01; m.receiveShadow=true; scene.add(m); }
+// ---------- goals: the near one at -z, and the same again turned round for +z ----------
+const postMat=new THREE.MeshStandardMaterial({color:0xf4f6f2,roughness:.28,metalness:.55});
+let NET_ELASTIC=0.6;
+const WORLD=scene;
+function pentagonPath(ctx,x,y,r,rot){
+  ctx.beginPath();
+  for(let i=0;i<5;i++){
+    const a = rot + i*(Math.PI*2/5) - Math.PI/2;
+    const px = x+Math.cos(a)*r, py = y+Math.sin(a)*r;
+    if(i===0) ctx.moveTo(px,py); else ctx.lineTo(px,py);
+  }
+  ctx.closePath();
+}
+const PENTA_SPOTS = [
+  [80,60],[260,40],[420,70],[130,150],[330,150],[480,190],[40,200],[220,220],[380,230],[60,90],[470,110]
+];
+
+function makeClassicBallCanvas(){
+  const c = document.createElement('canvas'); c.width=512; c.height=256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#f4f4f0'; ctx.fillRect(0,0,c.width,c.height);
+  ctx.fillStyle = '#1b1b1b';
+  PENTA_SPOTS.forEach(([x,y],i)=>{ pentagonPath(ctx,x,y,26,i*0.6); ctx.fill(); });
+  return c;
+}
+
+function makeGoal(turn){
+  const scene=new THREE.Group(), goalGroup=scene;
+  WORLD.add(scene); scene.rotation.y=turn;
+function cylBetween(a,b,r,mat){
+  const dir = new THREE.Vector3().subVectors(b,a);
+  const len = dir.length();
+  const geo = new THREE.CylinderGeometry(r,r,len,12);
+  const mesh = new THREE.Mesh(geo, mat||postMat);
+  mesh.position.copy(a).addScaledVector(dir,0.5);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), dir.clone().normalize());
+  mesh.castShadow = true;
+  return mesh;
+}
+const postL_bottom = new THREE.Vector3(-GOAL_HALF_W,0,GOAL_Z);
+const postL_top = new THREE.Vector3(-GOAL_HALF_W,GOAL_H,GOAL_Z);
+const postR_bottom = new THREE.Vector3(GOAL_HALF_W,0,GOAL_Z);
+const postR_top = new THREE.Vector3(GOAL_HALF_W,GOAL_H,GOAL_Z);
+goalGroup.add(cylBetween(postL_bottom, postL_top, POST_R));
+goalGroup.add(cylBetween(postR_bottom, postR_top, POST_R));
+goalGroup.add(cylBetween(postL_top, postR_top, POST_R));
+
+let NET_DEPTH = 1.5; // constant depth -> gives the net its box shape; tunable from Settings
+let NET_STIFFNESS = 0.5; // 0.06 (very slack) .. 1.0 (rigid); set from Elasticity
+let NET_SAG = 0.2;       // 0..1: droop + slack in the netting; set from Net Sag
+let NET_MESH = 'hex'; // 'hex' (honeycomb) | 'square' (square-knot grid) — tunable from Settings
+let NET_DENS = 1.55; // mesh density multiplier (more knots = finer netting)
+let NET_STAN_TIGHT = 0.3, NET_STAN_DIST = 0.8; // how far each chain drags its patch of net back (0..1) / how far behind the net the poles stand (m)
+let NET_STAN = 3; // number of stanchions: rear poles on a box net (2 = just the corners), roof bars on a triangle net
+var NET_CHAINS = [], NET_POLES = [], NET_POLE_Z = 0, chainMesh = null; // rear stanchions: chains from pole tops to net knots, pole collision cylinders
+let NET_SHAPE = 'box'; // 'box' | 'triangle' — tunable from Settings
+
+const netLineMat = new THREE.LineBasicMaterial({color:0xffffff, vertexColors:true, transparent:true, opacity:0.85}); // colour comes per-strand from applyNetStyle()
+let netCol1 = 0xe4ede7, netCol2 = 0x2f6fd6, netPattern = 'solid', netPatSize = 0.5;
+const _nc1 = new THREE.Color(), _nc2 = new THREE.Color(), _ncm = new THREE.Color();
+// paints every strand from its rest position, so the pattern is stuck to the netting and moves with it
+function applyNetStyle(){
+  _nc1.setHex(netCol1); _nc2.setHex(netCol2);
+  const S = netPatSize;
+  for(const P of NET_PANELS){
+    const m = P.segMid, col = P.lineCol, n = m.length/3;
+    for(let i=0;i<n;i++){
+      const x = m[i*3], y = m[i*3+1], z = m[i*3+2];
+      const a = x - z;                              // runs round the net: left front -> back -> right front
+      const b = y > GOAL_H-0.02 ? GOAL_H - z : y;   // height (roof counts as a continuation upward)
+      let t = 0;
+      switch(netPattern){
+        case 'vstripe': t = Math.floor(a/S)&1; break;
+        case 'hstripe': t = Math.floor(b/S)&1; break;
+        case 'diag':    t = Math.floor((a+b)/S)&1; break;
+        case 'check':   t = (Math.floor(a/S)+Math.floor(b/S))&1; break;
+        case 'grad':    t = Math.min(1, Math.max(0, y/GOAL_H)); break;
+      }
+      if(netPattern === 'rainbow') _ncm.setHSL((((a+b)/(S*8))%1+1)%1, 0.75, 0.55);
+      else _ncm.copy(_nc1).lerp(_nc2, t);
+      col[i*6] = col[i*6+3] = _ncm.r; col[i*6+1] = col[i*6+4] = _ncm.g; col[i*6+2] = col[i*6+5] = _ncm.b;
+    }
+    P.lineGeo.attributes.color.needsUpdate = true;
+    P.baseCol = P.lineCol.slice(); P.glow = false; // the pattern colours the strain glow fades back to
+  }
+}
+const stanchionMat = new THREE.MeshStandardMaterial({color:0xe7ece9, roughness:0.45, metalness:0.15});
+let NET_PANELS = [];
+let stanchionGroup = null;
+
+function clearGoalNetObjects(){
+  for(const p of NET_PANELS){
+    scene.remove(p.lineMesh);
+    p.lineGeo.dispose();
+  }
+  NET_PANELS = [];
+  if(stanchionGroup){
+    scene.remove(stanchionGroup);
+    stanchionGroup = null;
+  }
+}
+
+// nudges one pinned net point (identified by its row/col in a panel built with
+// `cols` columns) further back in Z — used for the staked-corner detail on box nets
+function pokeNetPoint(panel, cols, r, c, extraZ){
+  const i = r*cols + c;
+  panel.points[i].pos.z -= extraZ;
+  panel.points[i].prev.z -= extraZ;
+}
+
+const ropeMat = new THREE.MeshStandardMaterial({color:0x0a0a0a, roughness:0.9});
+function ropeBetween(a, b, sag){
+  const m = a.clone().lerp(b, 0.5); m.y -= sag;
+  return new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(a.clone(), m, b.clone()), 18, 0.012, 5, false), ropeMat);
+}
+function buildGoalNet(){
+  netBuiltAt = netTime || 0;
+  const SQ = NET_MESH === 'square', CELL = 0.34/NET_DENS; // square mesh: ~34 cm knots (smaller than the ball), panel sizes follow the goal
+  const HW = 0.21/NET_DENS, HH = HW*1.732; // honeycomb: a regular hexagon is 0.866 s wide per column and 1.5 s tall per row
+  const wN = SQ ? Math.round(GOAL_HALF_W*2/CELL)+1 : Math.round(GOAL_HALF_W*2/HW)+1, hN = SQ ? Math.round(GOAL_H/CELL)+1 : Math.round(GOAL_H/HH)+1;
+  const dN = SQ ? Math.max(3, Math.round(NET_DEPTH/CELL)+1) : Math.max(3, Math.round(NET_DEPTH/HH)+1), sN = SQ ? Math.max(3, Math.round(Math.hypot(NET_DEPTH, GOAL_H)/CELL)+1) : Math.max(3, Math.round(Math.hypot(NET_DEPTH, GOAL_H)/HH)+1);
+  const dC = SQ ? dN : Math.max(3, Math.round(NET_DEPTH/HW)+1), sC = SQ ? sN : dC; // columns along the depth on the side panels
+  NET_CHAINS = []; NET_POLES = []; chainMesh = null;
+  clearGoalNetObjects();
+  stanchionGroup = new THREE.Group();
+
+  if(NET_SHAPE === 'triangle'){
+    // wedge net: triangular in side-profile only — a vertical front edge at each
+    // post sloping down to a ground point directly behind that same post, so the
+    // net stays flat/parallel along the goal's width instead of pinching to a
+    // single center point. Top panel is the full-width sloped "roof" between them.
+    const leftApex = ()=> new THREE.Vector3(-GOAL_HALF_W, 0, GOAL_Z-NET_DEPTH);
+    const rightApex = ()=> new THREE.Vector3(GOAL_HALF_W, 0, GOAL_Z-NET_DEPTH);
+
+    const topPanel = buildNetPanel(
+      (u,v)=> new THREE.Vector3(-GOAL_HALF_W+u*GOAL_HALF_W*2, GOAL_H*(1-v), GOAL_Z-NET_DEPTH*v),
+      wN, sN
+    );
+    const leftPanel = buildNetPanel(
+      (u,v)=>{
+        const front = new THREE.Vector3(-GOAL_HALF_W, GOAL_H*v, GOAL_Z);
+        return front.lerp(leftApex(), u);
+      },
+      sC, hN
+    );
+    const rightPanel = buildNetPanel(
+      (u,v)=>{
+        const front = new THREE.Vector3(GOAL_HALF_W, GOAL_H*v, GOAL_Z);
+        return front.lerp(rightApex(), u);
+      },
+      sC, hN
+    );
+    NET_PANELS = [topPanel, leftPanel, rightPanel];
+
+    // support poles: from each top front corner, sweeping back+down to its own
+    // ground point, plus a ground-level bar joining the two back points.
+    stanchionGroup.add(cylBetween(postL_top, leftApex(), POST_R*0.7, stanchionMat));
+    stanchionGroup.add(cylBetween(postR_top, rightApex(), POST_R*0.7, stanchionMat));
+    stanchionGroup.add(cylBetween(leftApex(), rightApex(), POST_R*0.7, stanchionMat));
+    // two middle-ish stanchions running down the sloped roof to the ground line
+    for(let i=1;i<=NET_STAN;i++){
+      const mx = -GOAL_HALF_W + i*2*GOAL_HALF_W/(NET_STAN+1);
+      stanchionGroup.add(cylBetween(new THREE.Vector3(mx,GOAL_H,GOAL_Z), new THREE.Vector3(mx,0,GOAL_Z-NET_DEPTH), POST_R*0.7, stanchionMat));
+    }
+  } else {
+    // box net: back wall + top + left + right, all flat rectangular panels
+    const backPanel = buildNetPanel(
+      (u,v)=> new THREE.Vector3(-GOAL_HALF_W+u*GOAL_HALF_W*2, GOAL_H*(1-v), GOAL_Z-NET_DEPTH),
+      wN, hN
+    );
+    const topPanel = buildNetPanel(
+      (u,v)=> new THREE.Vector3(-GOAL_HALF_W+u*GOAL_HALF_W*2, GOAL_H, GOAL_Z - v*NET_DEPTH),
+      wN, dN
+    );
+    const leftPanel = buildNetPanel(
+      (u,v)=> new THREE.Vector3(-GOAL_HALF_W, GOAL_H*v, GOAL_Z - u*NET_DEPTH),
+      dC, hN
+    );
+    const rightPanel = buildNetPanel(
+      (u,v)=> new THREE.Vector3(GOAL_HALF_W, GOAL_H*v, GOAL_Z - u*NET_DEPTH),
+      dC, hN
+    );
+    NET_PANELS = [backPanel, topPanel, leftPanel, rightPanel];
+
+    // corner "poke": the net's top-back corners are pulled a touch further back
+    // than the rest of the net (clipped to the rear top bar slightly proud of the
+    // main sheet) — nudge those two pinned corner points back, which also tugs
+    // the nearby free mesh toward them via the existing spring constraints.
+    const CORNER_POKE = 0; // the top-back edge now hangs from chains instead of being staked out
+    pokeNetPoint(backPanel, wN, 0, 0, CORNER_POKE);
+    pokeNetPoint(backPanel, wN, 0, wN-1, CORNER_POKE);
+    pokeNetPoint(leftPanel, dC, hN-1, dC-1, CORNER_POKE);
+    pokeNetPoint(rightPanel, dC, hN-1, dC-1, CORNER_POKE);
+    backPanel.sync(); leftPanel.sync(); rightPanel.sync();
+  }
+
+  finishNet(); // weld the panels into one sheet, pin only the real fixings
+  applyNetStyle();
+  // rear stanchions: black poles planted behind the net. On a box net the staked top-back corners clip to the pole tops,
+  // a top bar joins them, rails run back from the crossbar ends, base bars run along the turf and a diagonal stay
+  // braces each pole to a ground peg. (A wedge net gets a guy pole each side, roped to the post top.)
+  const blackMat = new THREE.MeshStandardMaterial({color:0x101214, roughness:0.45, metalness:0.35});
+  const addM = m=>{ m.castShadow = true; stanchionGroup.add(m); return m; };
+  const V = (x,y,z)=>new THREE.Vector3(x,y,z);
+  const baseAt = (x,z,r)=>{ const f = new THREE.Mesh(new THREE.CylinderGeometry(r,r*1.2,0.05,16), blackMat); f.position.set(x,0.025,z); f.castShadow = true; stanchionGroup.add(f); };
+  const capAt = (v)=>{ const c = new THREE.Mesh(new THREE.SphereGeometry(0.065,10,8), blackMat); c.position.copy(v); stanchionGroup.add(c); };
+  if(NET_SHAPE === 'box'){
+    // free-standing poles on base plates BEHIND the net (they never touch it); a chain runs from the top of each pole to the net's top-back edge
+    const backZ = GOAL_Z - NET_DEPTH, zb = backZ - NET_STAN_DIST, PH = GOAL_H + 0.45, n = Math.max(2, NET_STAN);
+    NET_POLE_Z = zb;
+    const attach = [];
+    for(const P of NET_PANELS) for(const q of P.points) if(!q.dup && q.pos.y >= GOAL_H - 1e-3 && q.pos.z <= backZ + 1e-3) attach.push(q);
+    let links = 0;
+    for(let i=0;i<n;i++){
+      const x = -GOAL_HALF_W + i*2*GOAL_HALF_W/(n-1), top = V(x, PH, zb);
+      const ph = PH-0.03, pg = new THREE.Group(); pg.position.set(x, 0.03, zb); stanchionGroup.add(pg); // each pole pivots at its base plate, so it can lean when the net pulls on it
+      const pm = cylBetween(V(0,0,0), V(0,ph,0), 0.045, blackMat); pm.castShadow = true; pg.add(pm);
+      const pc = new THREE.Mesh(new THREE.SphereGeometry(0.065,10,8), blackMat); pc.position.set(0, ph, 0); pg.add(pc);
+      pg.add(cylBetween(V(0,GOAL_H*0.8-0.03,0), V(0,-0.01,-1.1), 0.022, blackMat)); // rear stay
+      baseAt(x, zb, 0.2); baseAt(x, zb-1.1, 0.07);
+      let best = attach[0]; for(const q of attach) if(Math.abs(q.pos.x - x) < Math.abs(best.pos.x - x)) best = q;
+      const off = top.clone().sub(best.pos).normalize().multiplyScalar(NET_STAN_TIGHT*0.7); // tightness: the chain drags just this knot back towards its pole, and the cloth around it follows
+      best.pos.add(off); best.prev.add(off);
+      const len = best.pos.distanceTo(top)*1.03;
+      for(const P of NET_PANELS) for(const q of P.points) if(q.pos === best.pos){ q.pinned = true; q.soft = false; } // the chain holds this knot fixed, so the net keeps its shape however much it sags
+      NET_CHAINS.push({p:best, top, len, pg, h:ph, x, zb, th:0, thv:0, near:[], links:Math.max(6, Math.round(len/0.05))}); links += NET_CHAINS[NET_CHAINS.length-1].links;
+      NET_POLES.push({x, z:zb, r:0.09, h:PH});
+      { const ch = NET_CHAINS[NET_CHAINS.length-1]; for(const P of NET_PANELS) for(const q of P.points){ if(q.dup || q.pinned) continue; const d = q.pos.distanceTo(best.pos); if(d < 1.1) ch.near.push({q, r0:q.pos.clone().addScaledVector(off, 1 - d/1.1), w:1 - d/1.1}); } }
+    }
+    const lg = new THREE.TorusGeometry(0.02, 0.0055, 5, 10); lg.scale(1.5, 1, 1);
+    chainMesh = new THREE.InstancedMesh(lg, new THREE.MeshStandardMaterial({color:0xb7bdc4, roughness:0.35, metalness:0.85}), links);
+    chainMesh.frustumCulled = false; stanchionGroup.add(chainMesh); updateNetChains(0, true);
+  } else {
+    const zb = GOAL_Z - NET_DEPTH*0.6, PH = GOAL_H + 0.2;
+    [-1,1].forEach(s=>{
+      const x = s*(GOAL_HALF_W + 0.9), top = V(x, PH, zb);
+      addM(cylBetween(V(x,0,zb), top, 0.05, blackMat)); baseAt(x, zb, 0.17); capAt(top);
+      stanchionGroup.add(ropeBetween(top, V(s*GOAL_HALF_W, GOAL_H, GOAL_Z), 0.06)); // guy rope to the post top
+    });
+  }
+
+  scene.add(stanchionGroup);
+}
+buildGoalNet();
+
+function buildNetPanel(cornerFn, cols, rows){
+  const sq = NET_MESH === 'square', points = [];
+  for(let r=0;r<rows;r++){
+    for(let c=0;c<cols;c++){
+      const v=r/(rows-1);
+      let u=c/(cols-1);
+      // stagger odd rows half a cell sideways (interior points only, so pinned
+      // edges stay on the frame) — this is what turns the grid into honeycomb
+      const p = cornerFn(u,v);
+      if(!sq && r>0 && r<rows-1 && c>0 && c<cols-1){
+        // zigzag every row: knots that hang from a vertical strand sit a sixth of a row higher, the others lower, so each cell
+        // becomes a regular hexagon (two vertical sides, four slanted sides) rather than a squashed brick
+        const dir = cornerFn(u, v+0.002).sub(cornerFn(u, v-0.002)).normalize(), pitch = cornerFn(u, v+1/(rows-1)).distanceTo(p);
+        p.addScaledVector(dir, ((c+r)%2 === 1 ? -1 : 1)*pitch/6);
+      }
+      const pinned = (r===0)||(r===rows-1)||(c===0)||(c===cols-1);
+      points.push({pos:p.clone(), prev:p.clone(), pinned});
+    }
+  }
+  const ix = (r,c)=> r*cols+c;
+  const constraints = [];
+  const hexEdges = []; // point-index pairs tracing the honeycomb (render only)
+  function addC(i,j,wt){ constraints.push([i,j, points[i].pos.distanceTo(points[j].pos), wt||1]); } // wt: structural 1, shear 0.6, bend 0.4
+  for(let r=0;r<rows;r++){
+    for(let c=0;c<cols;c++){
+      // horizontal: top/bottom runs of every hexagon
+      if(c<cols-1){ addC(ix(r,c), ix(r,c+1)); hexEdges.push(ix(r,c), ix(r,c+1)); }
+      if(r<rows-1){
+        // vertical link — physics always, drawn only on alternating columns
+        // per row pair (brick-wall pattern = degree-3 honeycomb, 6-sided cells)
+        addC(ix(r,c), ix(r+1,c));
+        if(sq || c%2 === r%2) hexEdges.push(ix(r,c), ix(r+1,c));
+        // shear constraint to the other near neighbour (physics only)
+        if(sq){ if(c<cols-1) addC(ix(r,c), ix(r+1,c+1), 0.5); if(c>0) addC(ix(r,c), ix(r+1,c-1), 0.5); } // square knots brace against shear both ways
+        else if(r%2===0){ if(c>0) addC(ix(r,c), ix(r+1,c-1), 0.6); }
+        else { if(c<cols-1) addC(ix(r,c), ix(r+1,c+1), 0.6); }
+      }
+      // bend/stability constraints (not drawn)
+      if(c<cols-2) addC(ix(r,c), ix(r,c+2), 0.4);
+      if(r<rows-2) addC(ix(r,c), ix(r+2,c), 0.4);
+    }
+  }
+  const lineGeo = new THREE.BufferGeometry();
+  const linePos = new Float32Array(hexEdges.length*3);
+  lineGeo.setAttribute('position', new THREE.BufferAttribute(linePos,3));
+  const lineCol = new Float32Array(hexEdges.length*3);
+  lineGeo.setAttribute('color', new THREE.BufferAttribute(lineCol,3));
+  const segMid = []; // each strand's rest-position midpoint, used to place patterns
+  for(let i=0;i<hexEdges.length;i+=2){ const A = points[hexEdges[i]].pos, B = points[hexEdges[i+1]].pos; segMid.push((A.x+B.x)/2, (A.y+B.y)/2, (A.z+B.z)/2); }
+  const lineMesh = new THREE.LineSegments(lineGeo, netLineMat);
+  scene.add(lineMesh);
+
+  function sync(){
+    for(let i=0;i<hexEdges.length;i++){
+      const p = points[hexEdges[i]].pos;
+      linePos[i*3]=p.x; linePos[i*3+1]=p.y; linePos[i*3+2]=p.z;
+    }
+    lineGeo.attributes.position.needsUpdate = true;
+  }
+  sync();
+  return {points, constraints, sync, lineMesh, lineGeo, lineCol, segMid, edges:hexEdges, edgeBase:null, baseCol:lineCol.slice(), glow:false};
+}
+
+const ballPrev = new THREE.Vector3(); // where the ball was at the start of the frame, so the net can sweep it
+const NET_GRAVITY = -9.8*0.3;
+const NET_DAMP = 0.98, NET_AIRDRAG = 5; // AIRDRAG: fast-whipping strands lose energy quicker than slow ones
+const NET_MASS = 0.012, BALL_MASS = 0.43; // kg per knot of netting / kg of ball: contacts swap momentum in these proportions
+let NET_K0 = 700, NET_MU = 0.45, NET_AD = 0.12, NET_RA = 0.1, NET_RB = 0.5, NET_ST = 3, NET_TA = 0.04, NET_TB = 0.32;          // base strand stiffness (N/m, scaled by the Elasticity slider) and cord-on-ball friction
+var netTime = 0, netLastH = 0, netBuiltAt = 0; // (var: buildGoalNet() runs once before this line)
+const NB = {x:0, y:0, z:0, dx:0, dy:0, dz:0, vx:0, vy:0, vz:0, bvx:0, bvy:0, bvz:0, n:0, R:0.26, h:0.002, e:0.3, sx:0, sy:0, sz:0};
+const NET_IMP = {vin:0, quiet:99, done:true}; // the hardest recent hit, so the net can give back its share of it
+
+// Turn the separate panels into ONE sheet of netting: coincident edge points are welded into a shared
+// vertex (so a hit on the back wall pulls the sides and roof too), only the real fixings stay pinned
+// (posts/crossbar, ground pegs, staked back corners), and every seam hangs from a springy cord.
+function finishNet(){
+  const P = NET_PANELS, eps = 1e-3, backZ = GOAL_Z - NET_DEPTH;
+  for(let a=0;a<P.length;a++) for(let b=a+1;b<P.length;b++){
+    for(const pa of P[a].points){
+      if(pa.dup) continue;
+      for(const pb of P[b].points){
+        if(pb.dup) continue;
+        if(pa.pos.distanceToSquared(pb.pos) < 1e-8){ pb.pos = pa.pos; pb.prev = pa.prev; pb.dup = true; pa.seam = true; pb.seam = true; }
+      }
+    }
+  }
+  for(const panel of P) for(const p of panel.points){
+    const x = p.pos.x, y = p.pos.y, z = p.pos.z;
+    const corner = false; // (the top-back edge hangs from the stanchion chains: see netChainSolve)
+    p.pinned = z >= GOAL_Z - eps || y <= eps || corner;
+    p.soft = !p.pinned && !!p.seam;
+    if(p.soft) p.rest = p.pos.clone();
+  }
+}
+
+// chains: a knot can swing but never get further from its pole top than the chain is long (slack when the net is pushed back);
+// and the netting drapes round the poles instead of passing through them
+function netChainSolve(h){
+  for(const c of NET_CHAINS){
+    const f = Math.min(0.2, (0.3 + 6*NET_T)*h); // the chain drags the knots around it back towards their shape: strongly when taut, hardly at all when slack
+    for(const o of c.near){ const p = o.q.pos, g = f*o.w; p.x += (o.r0.x-p.x)*g; p.y += (o.r0.y-p.y)*g; p.z += (o.r0.z-p.z)*g; }
+    const p = c.p.pos, t = c.top, dx = p.x-t.x, dy = p.y-t.y, dz = p.z-t.z, d = Math.sqrt(dx*dx+dy*dy+dz*dz);
+    if(d > c.len){ const k = c.len/d; p.x = t.x+dx*k; p.y = t.y+dy*k; p.z = t.z+dz*k; }
+  }
+  if(!NET_POLES.length) return;
+  for(const P of NET_PANELS) for(const q of P.points){
+    if(q.dup || q.pinned) continue; const p = q.pos; if(Math.abs(p.z - NET_POLE_Z) > 0.2) continue;
+    for(const o of NET_POLES){ if(p.y > o.h) continue; const dx = p.x-o.x, dz = p.z-o.z, d2 = dx*dx+dz*dz; if(d2 < o.r*o.r){ const d = Math.sqrt(d2) || 1e-4, k = o.r/d; p.x = o.x+dx*k; p.z = o.z+dz*k; } }
+  }
+}
+var _cd, _cx, _cdir; // created on first use (buildGoalNet() runs before this line, so they can't be initialised here)
+var NET_T = 0; // how taut the netting is (0 slack .. 1 drum-tight): from Elasticity and Net Sag
+function updateNetChains(dt, init){
+  if(!chainMesh) return; let n = 0;
+  if(!_cd){ _cd = new THREE.Object3D(); _cx = new THREE.Vector3(1,0,0); _cdir = new THREE.Vector3(); }
+  if(!init) NET_T = Math.max(0, Math.min(1, (NET_STIFFNESS-0.06)/0.94*(1 - 0.6*NET_SAG)));
+  for(const c of NET_CHAINS){
+    let tn = 0;
+    if(!init){
+      // how far the knots round this chain have been dragged from their resting place = how hard the net is pulling on the pole
+      let sw = 0, sd = 0; for(const o of c.near){ sd += o.q.pos.distanceTo(o.r0)*o.w; sw += o.w; }
+      const dyn = sw ? Math.min(1.5, sd/sw/0.45) : 0;
+      // a taut net holds the pole under constant load and transmits hits far harder than a slack one
+      const load = 0.3*NET_T + dyn*(0.25 + 1.75*NET_T), target = Math.min(0.1, load*0.05);
+      const k = Math.min(dt || 0.016, 1/30);
+      c.thv += ((target - c.th)*140 - c.thv*6)*k; c.th += c.thv*k;     // spring-damper: the pole whips and rings after a hit
+      c.pg.rotation.x = c.th; c.top.set(c.x, 0.03 + c.h*Math.cos(c.th), c.zb + c.h*Math.sin(c.th));
+      tn = Math.min(1, 0.65*NET_T + 0.5*dyn);
+    }
+    const a = c.top, b = c.p.pos, d = a.distanceTo(b);
+    let sag = Math.sqrt(0.375*d*c.len*0.06*(1 - tn)) + 0.004;           // taut chains straighten out; slack ones hang in a curve
+    if(!init) sag *= 1 + 0.5*tn*Math.sin(netTime*45 + c.x*3);            // and rattle when loaded
+    _cdir.copy(b).sub(a).normalize();
+    for(let i=0;i<c.links;i++){
+      const t = (i+0.5)/c.links; _cd.position.set(a.x+(b.x-a.x)*t, a.y+(b.y-a.y)*t - sag*4*t*(1-t), a.z+(b.z-a.z)*t);
+      _cd.quaternion.setFromUnitVectors(_cx, _cdir); if(i%2) _cd.rotateX(Math.PI/2);
+      _cd.updateMatrix(); chainMesh.setMatrixAt(n++, _cd.matrix);
+    }
+  }
+  chainMesh.count = n; chainMesh.instanceMatrix.needsUpdate = true;
+}
+
+// ---- cloth: Verlet knots + XPBD strands (real stiffness, independent of step count) ----
+function netIntegrate(panel, h){
+  const pts = panel.points, damp = Math.pow(NET_DAMP + NET_ELASTIC*0.006, h*60);
+  const g = NET_GRAVITY*(0.2+NET_SAG*4.8)*h*h, wind = 0.12*(1+NET_SAG)*h*h;
+  const aRate = Math.min(0.5, 0.07*(1 - NET_SAG*0.5)*180*h); // seam cords pulling back to rest
+  for(let k=0;k<pts.length;k++){
+    const p = pts[k]; if(p.pinned || p.dup) continue;
+    const cur = p.pos, pv = p.prev;
+    let vx = cur.x-pv.x, vy = cur.y-pv.y, vz = cur.z-pv.z;
+    const dk = damp/(1 + Math.sqrt(vx*vx+vy*vy+vz*vz)*NET_AD);
+    vx *= dk; vy *= dk; vz *= dk;
+    const vm = Math.sqrt(vx*vx+vy*vy+vz*vz); if(vm > 0.12){ const s = 0.12/vm; vx *= s; vy *= s; vz *= s; } // a knot can't teleport
+    pv.copy(cur);
+    cur.x += vx; cur.y += vy + g; cur.z += vz + wind*Math.sin(netTime*1.9 + cur.x*2.3 + cur.y*1.7);
+    if(p.soft){ cur.x += (p.rest.x-cur.x)*aRate; cur.y += (p.rest.y-cur.y)*aRate; cur.z += (p.rest.z-cur.z)*aRate; }
+    if(cur.y < 0.02){ cur.y = 0.02; pv.y = 0.02; } // rests on the turf, never goes through it
+    if(cur.y <= 0.0201){ pv.x += (cur.x-pv.x)*0.35; pv.z += (cur.z-pv.z)*0.35; } // turf friction: netting dragged along the ground slows quickly
+  }
+}
+function netSolve(panel, h){
+  const pts = panel.points, cs = panel.constraints, n = cs.length, invM = 1/NET_MASS;
+  const kBase = NET_K0*(0.25 + 3*NET_STIFFNESS), slack = 1 + NET_SAG*0.15, slackK = 1 - Math.min(1, NET_SAG*2.5), ah = 1/(h*h);
+  for(let q=0;q<n;q++){
+    const c = cs[q];
+    const A = pts[c[0]], B = pts[c[1]], wA = A.pinned ? 0 : invM, wB = B.pinned ? 0 : invM;
+    if(wA + wB === 0) continue;
+    const a = A.pos, b = B.pos; let dx = b.x-a.x, dy = b.y-a.y, dz = b.z-a.z;
+    const dist = Math.sqrt(dx*dx+dy*dy+dz*dz) || 1e-4, rest = c[2]*slack, C = dist - rest;
+    let k = kBase*c[3];
+    if(C < 0){ k *= slackK; if(k < 1) continue; } // slack netting barely resists being bunched up
+    else { const s = Math.min(1, Math.max(0, (dist/rest - 1.08)/0.35)); k *= 1 + NET_ST*s*s; } // nylon: gives easily at first, then firms up hard
+    const lam = -C/(wA + wB + ah/k), f = lam/dist;
+    if(wA){ const m = wA*f; a.x -= dx*m; a.y -= dy*m; a.z -= dz*m; }
+    if(wB){ const m = wB*f; b.x += dx*m; b.y += dy*m; b.z += dz*m; }
+  }
+}
+// the ball (a heavy particle) against every strand: positional contact that swaps momentum by inverse mass
+function netContact(panel, bx, by, bz){
+  const pts = panel.points, cs = panel.constraints, R = NB.R, h = NB.h, invM = 1/NET_MASS, wb = 1/BALL_MASS;
+  const m = R + 0.45;
+  for(let q=0;q<cs.length;q++){
+    const c = cs[q], A = pts[c[0]], B = pts[c[1]];
+    const aF = !A.pinned, bF = !B.pinned; if(!aF && !bF) continue;
+    const ax = A.pos.x, ay = A.pos.y, az = A.pos.z, bX = B.pos.x, bY = B.pos.y, bZ = B.pos.z;
+    if((ax > bx+m && bX > bx+m) || (ax < bx-m && bX < bx-m) || (ay > by+m && bY > by+m) || (ay < by-m && bY < by-m) || (az > bz+m && bZ > bz+m) || (az < bz-m && bZ < bz-m)) continue;
+    const ex = bX-ax, ey = bY-ay, ez = bZ-az, len2 = ex*ex+ey*ey+ez*ez || 1e-6;
+    let t = ((bx-ax)*ex + (by-ay)*ey + (bz-az)*ez)/len2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const qx = ax+ex*t, qy = ay+ey*t, qz = az+ez*t;
+    let nx = bx-qx, ny = by-qy, nz = bz-qz; const d2 = nx*nx+ny*ny+nz*nz;
+    if(d2 >= R*R) continue;
+    let d = Math.sqrt(d2);
+    if(d < 1e-5){ nx = -NB.bvx; ny = -NB.bvy; nz = -NB.bvz; const l = Math.hypot(nx,ny,nz) || 1; nx /= l; ny /= l; nz /= l; d = 0; }
+    else { nx /= d; ny /= d; nz /= d; }
+    const iA = aF ? invM*(1-t) : 0, iB = bF ? invM*t : 0, den = wb + iA*(1-t) + iB*t, corr = (R - d)/den;
+    // friction first (uses the knots' speed before they are shoved)
+    const vqx = ((A.pos.x-A.prev.x)*(1-t) + (B.pos.x-B.prev.x)*t)/h, vqy = ((A.pos.y-A.prev.y)*(1-t) + (B.pos.y-B.prev.y)*t)/h, vqz = ((A.pos.z-A.prev.z)*(1-t) + (B.pos.z-B.prev.z)*t)/h;
+    let rx = NB.bvx + NB.vx - vqx, ry = NB.bvy + NB.vy - vqy, rz = NB.bvz + NB.vz - vqz;
+    const rn = rx*nx + ry*ny + rz*nz; rx -= nx*rn; ry -= ny*rn; rz -= nz*rn;
+    const rt = Math.sqrt(rx*rx+ry*ry+rz*rz);
+    const u = (NB.bvx + NB.vx - vqx)*nx + (NB.bvy + NB.vy - vqy)*ny + (NB.bvz + NB.vz - vqz)*nz; // closing speed (negative = driving into the cord)
+    // normal push
+    NB.dx += nx*corr*wb; NB.dy += ny*corr*wb; NB.dz += nz*corr*wb;
+    NB.vx += nx*corr*wb/h; NB.vy += ny*corr*wb/h; NB.vz += nz*corr*wb/h;
+    if(aF){ const s = corr*iA; A.pos.x -= nx*s; A.pos.y -= ny*s; A.pos.z -= nz*s; }
+    if(bF){ const s = corr*iB; B.pos.x -= nx*s; B.pos.y -= ny*s; B.pos.z -= nz*s; }
+    if(u < -0.4){ // the stretched cord springs back: a share of the closing speed returns to the ball
+      const j = NB.e*(-u)/den; NB.vx += nx*j*wb; NB.vy += ny*j*wb; NB.vz += nz*j*wb;
+      if(aF){ const s = j*iA*h; A.prev.x += nx*s; A.prev.y += ny*s; A.prev.z += nz*s; }
+      if(bF){ const s = j*iB*h; B.prev.x += nx*s; B.prev.y += ny*s; B.prev.z += nz*s; }
+    }
+    if(rt > 1e-4){ // the cord grips the ball: drag the contact point along with it
+      const fd = Math.min(rt*h, NET_MU*corr)/den, tx = rx/rt, ty = ry/rt, tz = rz/rt;
+      NB.dx -= tx*fd*wb; NB.dy -= ty*fd*wb; NB.dz -= tz*fd*wb;
+      NB.vx -= tx*fd*wb/h; NB.vy -= ty*fd*wb/h; NB.vz -= tz*fd*wb/h;
+      if(aF){ const s = fd*iA; A.pos.x += tx*s; A.pos.y += ty*s; A.pos.z += tz*s; }
+      if(bF){ const s = fd*iB; B.pos.x += tx*s; B.pos.y += ty*s; B.pos.z += tz*s; }
+    }
+    NB.sx += nx*corr; NB.sy += ny*corr; NB.sz += nz*corr; NB.n++;
+  }
+}
+// a hit on the frame (post or crossbar) sends a shiver through the netting nearby
+function netShake(x, y, z, vx, vy, vz, radius){
+  const r2 = radius*radius, h = netLastH || 1/180;
+  for(const P of NET_PANELS) for(const q of P.points){
+    if(q.pinned || q.dup) continue;
+    const dx = q.pos.x-x, dy = q.pos.y-y, dz = q.pos.z-z, d2 = dx*dx+dy*dy+dz*dz;
+    if(d2 > r2) continue;
+    const f = 1 - Math.sqrt(d2)/radius, k = f*f*h;
+    q.prev.x -= vx*k; q.prev.y -= vy*k; q.prev.z -= vz*k;
+  }
+  NET_IMP.quiet = 0; // keep the strain glow running while it ripples
+}
+// strands glow amber where they are stretched, so you can watch the wave of a hit travel through the net
+function netTensionPass(near){
+  const live = NET_IMP.quiet < 150;
+  for(const P of NET_PANELS){
+    if(!P.baseCol) continue;
+    const e = P.edges, pts = P.points, n = e.length/2;
+    if(!P.edgeBase){
+      if(near || netTime - netBuiltAt < 1.8) continue; // learn each strand's settled length once the net is calm
+      P.edgeBase = new Float32Array(n);
+      for(let i=0;i<n;i++) P.edgeBase[i] = pts[e[i*2]].pos.distanceTo(pts[e[i*2+1]].pos) || 1;
+    }
+    if(!live && !P.glow) continue;
+    const col = P.lineCol, base = P.baseCol; let any = false;
+    for(let i=0;i<n;i++){
+      const s = Math.min(1, Math.max(0, (pts[e[i*2]].pos.distanceTo(pts[e[i*2+1]].pos)/P.edgeBase[i] - 1.05)/0.35))*0.8;
+      if(s > 0.01) any = true;
+      for(let k=0;k<2;k++){ const o = i*6 + k*3; col[o] = base[o] + (1-base[o])*s; col[o+1] = base[o+1] + (0.78-base[o+1])*s; col[o+2] = base[o+2] + (0.35-base[o+2])*s; }
+    }
+    P.glow = any; P.lineGeo.attributes.color.needsUpdate = true;
+  }
+}
+function stepNetAll(dt, ballPos, ballVel, ballRadius, ballPrev){
+  dt = Math.min(dt, 1/30); netTime += dt;
+  const R = ballRadius + 0.04; let near = false;
+  if(ballPos && ballPrev){
+    const mx = GOAL_HALF_W + R + 0.8, my = GOAL_H + R + 0.8, zHi = GOAL_Z + R + 0.8, zLo = GOAL_Z - NET_DEPTH - 2.5;
+    const nr = p => Math.abs(p.x) < mx && p.y < my && p.z < zHi && p.z > zLo;
+    near = nr(ballPos) || nr(ballPrev);
+  }
+  const spd = near ? ballVel.length() : 0;
+  const SUB = near ? Math.min(IS_TOUCH ? 10 : 14, Math.max(6, Math.ceil(spd*dt/0.07))) : 3, h = dt/SUB;
+  if(netLastH && Math.abs(h - netLastH) > 1e-7){ // keep every knot's speed when the step length changes
+    const s = h/netLastH;
+    for(const P of NET_PANELS) for(const q of P.points){ if(q.dup || q.pinned) continue; q.prev.x = q.pos.x - (q.pos.x-q.prev.x)*s; q.prev.y = q.pos.y - (q.pos.y-q.prev.y)*s; q.prev.z = q.pos.z - (q.pos.z-q.prev.z)*s; }
+  }
+  netLastH = h;
+  NB.dx = NB.dy = NB.dz = NB.vx = NB.vy = NB.vz = 0; NB.n = 0; NB.sx = NB.sy = NB.sz = 0; NB.R = R; NB.h = h; NB.e = Math.min(0.85, NET_RA + NET_RB*NET_ELASTIC);
+  if(near){ NB.bvx = ballVel.x; NB.bvy = ballVel.y; NB.bvz = ballVel.z; }
+  for(let s=0;s<SUB;s++){
+    for(const P of NET_PANELS) netIntegrate(P, h);
+    for(const P of NET_PANELS) netSolve(P, h);
+    netChainSolve(h);
+    if(near){
+      const f = (s+1)/SUB;
+      NB.dx += NB.vx*h; NB.dy += NB.vy*h; NB.dz += NB.vz*h; // the ball keeps moving on the speed the strands gave it
+      const bx = ballPrev.x + (ballPos.x-ballPrev.x)*f + NB.dx, by = ballPrev.y + (ballPos.y-ballPrev.y)*f + NB.dy, bz = ballPrev.z + (ballPos.z-ballPrev.z)*f + NB.dz;
+      for(const P of NET_PANELS) netContact(P, bx, by, bz);
+    }
+  }
+  for(const P of NET_PANELS) P.sync();
+  updateNetChains(dt);
+  netTensionPass(near);
+  if(near && NB.n > 0){
+    let dvx = NB.vx, dvy = NB.vy, dvz = NB.vz; const dm = Math.hypot(dvx, dvy, dvz), lim = 1.6*spd + 6;
+    if(dm > lim){ const s = lim/dm; dvx *= s; dvy *= s; dvz *= s; }
+    if(NET_IMP.quiet > 8){ NET_IMP.vin = spd; NET_IMP.done = false; } // a fresh hit: remember how hard it came in
+    NET_IMP.quiet = 0;
+    ballVel.x += dvx; ballVel.y += dvy; ballVel.z += dvz;
+    ballPos.x += NB.dx; ballPos.y += NB.dy; ballPos.z += NB.dz;
+    const sl = Math.hypot(NB.sx, NB.sy, NB.sz);
+    if(!NET_IMP.done && sl > 1e-6){ // once the ball turns round, the netting hands back a share of the speed it arrived with (Elasticity)
+      const ox = NB.sx/sl, oy = NB.sy/sl, oz = NB.sz/sl, vOut = ballVel.x*ox + ballVel.y*oy + ballVel.z*oz;
+      if(vOut > 0){ const want = (NET_TA + NET_TB*NET_ELASTIC)*NET_IMP.vin; if(vOut < want){ const d = want - vOut; ballVel.x += ox*d; ballVel.y += oy*d; ballVel.z += oz*d; } NET_IMP.done = true; }
+    }
+  } else NET_IMP.quiet++;
+}
+
+
+  const s=turn?-1:1, p=new THREE.Vector3(), q=new THREE.Vector3(), v=new THREE.Vector3();
+  return (dt,pos,prev,vel)=>{ p.set(pos.x*s,pos.y,pos.z*s); q.set(prev.x*s,prev.y,prev.z*s); v.set(vel.x*s,vel.y,vel.z*s); stepNetAll(dt,p,v,BR,q); };
+}
+const nets=[makeGoal(0),makeGoal(Math.PI)];
+
+const ballMesh=new THREE.Mesh(new THREE.SphereGeometry(BR,24,16), new THREE.MeshStandardMaterial({map:new THREE.CanvasTexture(makeClassicBallCanvas()),roughness:.4}));
+ballMesh.castShadow=true; ballMesh.position.y=BR; scene.add(ballMesh);
+
+// ---------- players ----------
+const gkSkin=new THREE.MeshStandardMaterial({color:0xe7b98f,roughness:.8});
+const HAIR_STYLES = ['Short','Buzz','Quiff','Afro','Long','Bun','Curly','Bald'];
+const HAIR_COLS = ['#2b1d12','#0e0e0e','#6b4423','#c9a24a','#d9d4c7','#b5361f','#e8e8e8','#2d4fd6','#c2185b'];
+const SKIN_C = ['#f1c9a5','#e0ac82','#c68a5b','#a56b43','#7b4b2e','#4a2c1c'];
+
+function makePlayer(p,id){
+  const hash=[...id+p.n].reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,7);
+  const lookIdx={h:hash%HAIR_STYLES.length, c:(hash>>4)%4, k:(hash>>8)%SKIN_C.length};
+const strikerGroup = new THREE.Group();
+const kitMat = new THREE.MeshStandardMaterial({color:0x2f6fd6, roughness:0.6});
+const sockMat = new THREE.MeshStandardMaterial({color:0x2f6fd6, roughness:0.8});
+const shortsMat = new THREE.MeshStandardMaterial({color:0xf4f4f0, roughness:0.75});
+const bootMat = new THREE.MeshStandardMaterial({color:0x151515, roughness:0.4, metalness:0.1});
+const soleMat = new THREE.MeshStandardMaterial({color:0x0b0b0b, roughness:0.9});
+const whiteMat = new THREE.MeshStandardMaterial({color:0xf2f2f2, roughness:0.6});
+const skinMat = gkSkin.clone(); skinMat.roughness = 0.55; skinMat.emissive = new THREE.Color(0x1c0b06); // own material: warmer, slightly glossy skin
+const hairMat = new THREE.MeshStandardMaterial({color:0x2b1d12, roughness:0.9});
+const eyeMat = new THREE.MeshStandardMaterial({color:0x151515, roughness:0.4});
+const L1 = 0.43, L2 = 0.41, HIP_Y = 0.95; // thigh / shin length, standing hip height
+
+const stM = (geo, mat, parent, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x||0, y||0, z||0); m.castShadow = true; parent.add(m); return m; };
+const stLimb = (parent, rT, rB, len, mat, y0) => stM(new THREE.CylinderGeometry(rT, rB, len, 12), mat, parent, 0, (y0||0) - len/2, 0);
+const stBlob = (parent, r, mat, x, y, z, sx, sy, sz) => { const m = stM(new THREE.SphereGeometry(r, 14, 10), mat, parent, x, y, z); m.scale.set(sx||1, sy||1, sz||1); return m; };
+const stBox = (parent, w, h, d, mat, x, y, z) => stM(new THREE.BoxGeometry(w, h, d), mat, parent, x, y, z);
+
+// knit fabric: a fine woven texture + bump on the shirt, shorts and socks
+const fabricTex = (()=>{ const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  for(let y=0;y<64;y+=2) for(let x=0;x<64;x+=2){ const v = Math.floor(215 + (((x+y)/2)%2 ? 25 : 0) + Math.random()*15); g.fillStyle = 'rgb('+v+','+v+','+v+')'; g.fillRect(x, y, 2, 2); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(10, 10); return t; })();
+[kitMat, shortsMat, sockMat].forEach(m=>{ m.map = fabricTex; m.bumpMap = fabricTex; m.bumpScale = 0.6; m.needsUpdate = true; });
+const bootAccent = new THREE.MeshStandardMaterial({color:0xf2f2f2, roughness:0.5}); // boot laces / flash / trim (customisable)
+const stripeMat = new THREE.MeshStandardMaterial({color:0xf4f4f0, roughness:0.6});
+const eyeWhite = new THREE.MeshStandardMaterial({color:0xf5f5f5, roughness:0.3});
+const lipMat = new THREE.MeshStandardMaterial({color:0xa8605a, roughness:0.6});
+// lathe = a smooth tapered limb/body part from [radius, y] points (sorted bottom->top so the faces point outwards)
+const stLathe = (parent, prof, mat, x, y, z, sx, sz) => { const pts = prof.slice().sort((a,b)=>a[1]-b[1]).map(q=>new THREE.Vector2(q[0], q[1])); const m = stM(new THREE.LatheGeometry(pts, 22), mat, parent, x, y, z); m.scale.set(sx||1, 1, sz||1); return m; };
+const stRing = (parent, r, t, mat, y) => { const m = new THREE.Mesh(new THREE.TorusGeometry(r, t, 6, 20), mat); m.rotation.x = Math.PI/2; m.position.y = y; parent.add(m); return m; };
+
+const hips = new THREE.Group(); hips.position.y = HIP_Y; strikerGroup.add(hips);
+stBlob(hips, 0.15, shortsMat, 0, 0, 0, 1.2, 0.75, 0.9);                                  // pelvis under the shorts
+
+function stLeg(side){
+  const hip = new THREE.Group(); hip.position.set(side*0.1, -0.02, 0); hips.add(hip);
+  stLathe(hip, [[0.1,0.05],[0.108,-0.1],[0.12,-0.26],[0.106,-0.272]], shortsMat, 0, 0, 0, 1, 1.05);      // flared shorts leg
+  stBox(hip, 0.006, 0.22, 0.05, stripeMat, side*0.113, -0.13, 0);                                        // side stripe
+  stLathe(hip, [[0.09,-0.25],[0.086,-0.3],[0.074,-0.38],[0.06,-L1]], skinMat, 0, 0, 0, 1, 1.05);       // quad / thigh taper
+  const knee = new THREE.Group(); knee.position.y = -L1; hip.add(knee);
+  stBlob(knee, 0.058, skinMat, 0, 0, 0.012, 1, 1, 1.05); stBlob(hip, 0.06, skinMat, 0, -0.33, 0.022, 1.1, 2.0, 1.0); // kneecap + quad muscle                                                 // kneecap
+  stLathe(knee, [[0.05,-0.02],[0.055,-0.07],[0.063,-0.14],[0.057,-0.22],[0.044,-0.32],[0.04,-L2+0.03]], sockMat, 0, 0, 0, 1, 1);  // sock over the calf
+  stRing(knee, 0.054, 0.007, stripeMat, -0.045);                                                         // sock turnover band
+  stBox(knee, 0.05, 0.2, 0.012, stripeMat, 0, -0.17, 0.05).rotation.x = 0.05;                            // shin guard
+  const ankle = new THREE.Group(); ankle.position.y = -L2; ankle.rotation.order = 'YXZ'; knee.add(ankle); // YXZ: yaw twists the foot about the shin axis
+  stBlob(ankle, 0.05, bootMat, 0, -0.05, 0.05, 0.9, 0.85, 2.0);                                          // boot upper
+  stBlob(ankle, 0.046, bootMat, 0, -0.068, 0.165, 1, 0.7, 1.3);                                          // toe box
+  stBlob(ankle, 0.042, bootMat, 0, -0.055, -0.035, 1, 1.1, 1);                                           // heel counter
+  stBox(ankle, 0.092, 0.012, 0.29, soleMat, 0, -0.092, 0.075);                                           // soleplate
+  stBox(ankle, 0.03, 0.006, 0.09, bootAccent, 0, -0.03, 0.08); [0.04,0.075,0.11].forEach(z=>stBox(ankle, 0.036, 0.004, 0.006, bootAccent, 0, -0.027, z)); // laces + cross bars
+  stBlob(ankle, 0.03, bootMat, 0, -0.02, 0.0, 1, 0.5, 1.4); stRing(ankle, 0.043, 0.01, bootMat, -0.005); stBox(ankle, 0.05, 0.004, 0.012, bootAccent, 0, -0.037, 0.17); // tongue, padded collar, toe-cap trim                                            // laces
+  [-1,1].forEach(q=>stBox(ankle, 0.006, 0.02, 0.1, bootAccent, q*0.047, -0.06, 0.07));                    // side flash
+  [[-0.03,0.2],[0.03,0.2],[-0.03,0.1],[0.03,0.1],[-0.03,-0.03],[0.03,-0.03]].forEach(q=>stM(new THREE.CylinderGeometry(0.006,0.01,0.014,6), soleMat, ankle, q[0], -0.097, q[1])); // studs
+  return {hip, knee, ankle};
+}
+const legL = stLeg(-1), legR = stLeg(1);
+
+const spine = new THREE.Group(); spine.position.y = 0.07; hips.add(spine);
+stLathe(spine, [[0.15,-0.1],[0.158,0],[0.15,0.1],[0.166,0.22],[0.19,0.36],[0.2,0.46],[0.17,0.54],[0.08,0.58]], kitMat, 0, 0, 0, 1, 0.74); // shirt: narrow waist, broad chest
+stBlob(spine, 0.2, kitMat, 0, 0.52, 0, 1, 0.3, 0.72);                                                  // shoulder line / traps
+stLathe(spine, [[0.052,0.52],[0.046,0.6]], skinMat, 0, 0, 0);
+[-1,1].forEach(q=>{ stBlob(spine, 0.09, kitMat, q*0.085, 0.4, 0.1, 1, 0.8, 0.5); stBlob(spine, 0.016, skinMat, q*0.03, 0.55, 0.03, 0.8, 2.2, 0.8); }); // pecs under the shirt, neck tendons
+const waistBand = stRing(spine, 0.158, 0.011, stripeMat, -0.1); waistBand.scale.y = 0.74;                                  // shorts waistband
+const crest = new THREE.Mesh(new THREE.CircleGeometry(0.024, 16), new THREE.MeshStandardMaterial({color:0xe8b23d, roughness:0.4, metalness:0.3})); crest.position.set(-0.09, 0.42, 0.148); spine.add(crest); // club crest                                          // neck
+const collar = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.013, 8, 18, Math.PI*1.5), whiteMat);
+collar.position.set(0, 0.55, 0.005); collar.rotation.set(Math.PI/2, 0, Math.PI*1.25); spine.add(collar); // open V-neck collar
+const headG = new THREE.Group(); headG.position.y = 0.64; spine.add(headG);
+var sideburns = [];
+stBlob(headG, 0.1, skinMat, 0, 0.01, 0, 0.9, 1.08, 1);                                                  // cranium
+stBlob(headG, 0.075, skinMat, 0, -0.06, 0.02, 0.95, 0.9, 0.95);                                         // jaw
+stBlob(headG, 0.03, skinMat, 0, -0.095, 0.06, 1.1, 0.7, 0.8);                                           // chin
+stBlob(headG, 0.017, skinMat, 0, -0.012, 0.1, 0.9, 1.1, 1.1);                                           // nose
+stBox(headG, 0.045, 0.007, 0.01, lipMat, 0, -0.065, 0.09);                                              // mouth
+[-1,1].forEach(q=>{
+  stBlob(headG, 0.026, skinMat, q*0.055, -0.035, 0.075, 1, 0.9, 0.8);                                   // cheek
+  stBlob(headG, 0.016, eyeWhite, q*0.037, 0.02, 0.088, 1.2, 0.7, 0.5);                                  // eye
+  stBlob(headG, 0.008, eyeMat, q*0.037, 0.02, 0.094); stBlob(headG, 0.0035, eyeWhite, q*0.037+0.003, 0.024, 0.1); stBox(headG, 0.034, 0.005, 0.01, skinMat, q*0.037, 0.034, 0.091); // eye highlight + upper lid                                                    // iris
+  stBox(headG, 0.04, 0.007, 0.012, hairMat, q*0.037, 0.048, 0.092).rotation.z = -q*0.12;                // brow
+  stBlob(headG, 0.021, skinMat, q*0.098, 0, -0.005, 0.45, 1, 0.8);                                      // ear
+  sideburns.push(stBox(headG, 0.012, 0.04, 0.02, hairMat, q*0.09, 0.02, 0.03));                                          // sideburn
+});
+// (hair is built by buildHair() so it can be customised in the Shop)
+
+function stArm(side){
+  const sh = new THREE.Group(); sh.position.set(side*0.215, 0.5, 0); spine.add(sh);
+  stBlob(sh, 0.062, kitMat, 0, 0, 0);                                                                    // deltoid
+  stLathe(sh, [[0.056,-0.17],[0.061,-0.1],[0.063,0]], kitMat);                                           // sleeve
+  stRing(sh, 0.057, 0.008, stripeMat, -0.17);                                                            // sleeve hem band
+  stLathe(sh, [[0.043,-0.29],[0.048,-0.2],[0.052,-0.17]], skinMat);                                      // bicep
+  const el = new THREE.Group(); el.position.y = -0.29; sh.add(el);
+  stBlob(el, 0.042, skinMat, 0, 0, 0);                                                                   // elbow
+  stLathe(el, [[0.031,-0.27],[0.036,-0.17],[0.043,-0.06],[0.04,0]], skinMat);                            // forearm (thicker near the elbow)
+  stRing(el, 0.037, 0.008, stripeMat, -0.255); stBlob(el, 0.034, skinMat, 0, -0.3, 0.004, 1.05, 1.2, 0.6); // wristband + palm                                            // palm
+  for(let f=0;f<4;f++) stBlob(el, 0.0095, skinMat, (f-1.5)*0.015, -0.355 - (f===1||f===2 ? 0.008 : 0), 0.006, 0.9, 2.1, 0.9); // four fingers                                           // fingers
+  stBlob(el, 0.014, skinMat, -side*0.03, -0.32, 0.012, 0.8, 1.5, 0.8);                                   // thumb
+  return {sh, el};
+}
+const armL = stArm(-1), armR = stArm(1);
+
+
+  kitMat.color.set(p.t?'#2f6fd6':'#d9432f'); sockMat.color.copy(kitMat.color); shortsMat.color.set(p.t?'#f4f4f0':'#1c1c1c');
+  skinMat.color.set(SKIN_C[lookIdx.k]); hairMat.color.set(HAIR_COLS[lookIdx.c]);
+  let hairG=null;
+function buildHair(){
+  if(hairG) headG.remove(hairG);
+  hairG = new THREE.Group(); headG.add(hairG);
+  const S = HAIR_STYLES[lookIdx.h];
+  const cap = (r, len, sy, rot)=>{ const m = new THREE.Mesh(new THREE.SphereGeometry(r, 22, 14, 0, Math.PI*2, 0, len), hairMat); m.scale.set(0.93, sy, 1); m.position.set(0, 0.015, -0.012); m.rotation.x = rot; m.castShadow = true; hairG.add(m); };
+  const B = (r,x,y,z,sx,sy,sz)=>stBlob(hairG, r, hairMat, x, y, z, sx, sy, sz);
+  sideburns.forEach(b=>{ b.visible = S !== 'Bald' && S !== 'Afro'; });
+  if(S === 'Bald') return;
+  if(S === 'Buzz'){ cap(0.103, 1.15, 1.08, -0.15); return; }          // tight cap hugging the skull
+  cap(0.108, 1.25, 1.1, -0.2); B(0.085, 0, -0.015, -0.045, 1, 0.95, 0.75);
+  if(S === 'Short') B(0.04, 0, 0.11, 0.03, 1.3, 0.5, 1);
+  if(S === 'Quiff'){ B(0.05, 0, 0.105, 0.045, 1.3, 0.55, 0.9); B(0.045, 0, 0.13, 0.07, 1.2, 0.6, 1); B(0.04, 0.03, 0.115, 0, 1, 0.5, 1.2); }
+  if(S === 'Afro') B(0.15, 0, 0.05, -0.01, 1, 0.95, 1);
+  if(S === 'Long'){ B(0.09, 0, -0.07, -0.07, 1.1, 1.8, 0.7); [-1,1].forEach(q=>B(0.04, q*0.085, -0.04, -0.03, 0.8, 2.2, 1)); }
+  if(S === 'Bun') B(0.045, 0, 0.13, -0.06, 1, 1, 1);
+  if(S === 'Curly'){ for(let i=0;i<9;i++){ const a = i/9*Math.PI*2; B(0.032, Math.sin(a)*0.07, 0.11, Math.cos(a)*0.06-0.01, 1, 1, 1); } B(0.045, 0, 0.135, 0, 1, 0.8, 1); }
+}
+function legIK(leg, tz, ty, pitch, abd, roll, yaw){
+  const dy = ty - (hips.position.y - 0.02), dz = tz;           // ankle target relative to the hip joint
+  const d = Math.min(Math.max(Math.hypot(dz, dy), 0.2), L1+L2-0.002);
+  const g = Math.atan2(dz, -dy);
+  const beta = Math.acos(Math.max(-1, Math.min(1, (L1*L1 + d*d - L2*L2)/(2*L1*d))));
+  const knee = Math.PI - Math.acos(Math.max(-1, Math.min(1, (L1*L1 + L2*L2 - d*d)/(2*L1*L2))));
+  const thigh = g + beta;
+  leg.hip.rotation.set(-thigh, 0, abd);
+  leg.knee.rotation.x = knee;
+  leg.ankle.rotation.set(thigh - knee + pitch, yaw||0, roll);        // keep the boot level, plus foot pitch
+}
+// feet (Lz/Rz) are in "world from start" metres along the run-up; adv is how far the body has travelled
+const POSE0 = {aY:0, adv:0, Lz:0, Ly:0.1, Rz:0, Ry:0.1, pL:0, pR:0, hRz:0, rR:0, sX:0.03, sY:0, LSx:0, LSz:-0.12, LE:-0.2, RSx:0, RSz:0.12, RE:-0.2, hy:0};
+function applyPose(P){
+  hips.position.y = HIP_Y + P.hy;
+  hips.rotation.y = 0.35*P.sY; spine.rotation.set(P.sX, P.sY*0.65, 0); // the pelvis turns first, the shoulders follow
+  headG.rotation.x = P.hd !== undefined ? P.hd : 0.08;
+  armL.sh.rotation.set(P.LSx, 0, P.LSz); armL.el.rotation.x = P.LE;
+  armR.sh.rotation.set(P.RSx, 0, P.RSz); armR.el.rotation.x = P.RE;
+  legIK(legL, P.Lz - P.adv, P.Ly, P.pL, 0, 0, 0.05 - 0.25*P.sY);  // the planted foot turns a little with the hips
+  legIK(legR, P.Rz - P.adv, P.Ry, P.pR, P.hRz, P.rR, P.aY);   // aY = ankle twist about the shin (toe out / toe in)
+}
+
+  buildHair(); strikerGroup.scale.setScalar(1.15);
+  const cv=document.createElement('canvas'); cv.width=256; cv.height=64; const x=cv.getContext('2d');
+  x.font='bold 40px sans-serif'; x.textAlign='center'; x.lineWidth=6; x.strokeStyle='#000'; x.strokeText(p.n,128,45);
+  x.fillStyle=id===myId?'#ffd23f':'#fff'; x.fillText(p.n,128,45);
+  const tag=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv)})); tag.position.y=2.15; tag.scale.set(2.4,.6,1); strikerGroup.add(tag);
+  if(id===myId){ const r=new THREE.Mesh(new THREE.RingGeometry(.5,.62,32),new THREE.MeshBasicMaterial({color:0xffd23f})); r.rotation.x=-Math.PI/2; r.position.y=.03; strikerGroup.add(r); }
+  scene.add(strikerGroup);
+  let phase=0, amp=0, kick=0, seen=p.kn||0;
+  return {root:strikerGroup, animate(dt,speed,kn){
+    if(kn!==seen){ seen=kn; kick=.4; }
+    amp+=(Math.min(1,speed/6)-amp)*.2; phase+=dt*(5+speed*1.1); kick=Math.max(0,kick-dt);
+    const sn=Math.sin(phase)*amp, cs=Math.cos(phase)*amp;
+    const P={...POSE0, hy:-.04-.03*Math.abs(cs), sX:.04+.14*amp, Lz:sn*.5, Rz:-sn*.5, Ly:.1+Math.max(0,cs)*.3, Ry:.1+Math.max(0,-cs)*.3,
+      LSx:sn*.9, RSx:-sn*.9, LE:-.2-.9*amp, RE:-.2-.9*amp};
+    if(kick){ const t=1-kick/.4; P.Rz=t<.3?-.5*t/.3:Math.sin((t-.3)/.7*Math.PI)*.85; P.Ry=.1+Math.sin(t*Math.PI)*.35; P.Lz=0; P.Ly=.1; P.LSz=-.8; P.RSz=.8; }
+    applyPose(P);
+  }};
+}
+
+// ---------- state ----------
+let peer, hostConn, isHost=false, myId='host', running=false;
+const conns={}, inputs={}, meshes={};
+let S={players:{},ball:{x:0,y:BR,z:0},score:[0,0],time:MATCH,msg:''};
+const bv={x:0,y:0,z:0};
+let pause=0, over=false, scored=false;
+const cleanName=n=>String(n||'').trim().slice(0,12)||'Player';
+function addPlayer(id,name){
+  const n=[0,0]; Object.values(S.players).forEach(p=>n[p.t]++);
+  const t=n[0]<=n[1]?0:1;
+  S.players[id]={n:cleanName(name),t,x:(n[t]-1)*5,z:t?-8:8,fx:0,fz:t?1:-1,cd:0,kn:0};
+}
+function kickoff(){
+  Object.assign(S.ball,{x:0,y:BR,z:0}); bv.x=bv.y=bv.z=0; scored=false;
+  const n=[0,0];
+  Object.values(S.players).forEach(p=>{ p.x=(n[p.t]++-1)*5; p.z=p.t?-8:8; p.fx=0; p.fz=p.t?1:-1; });
+}
+// ---------- host simulation ----------
+function stepBall(){
+  const b=S.ball, pz=b.z, px=b.x;
+  bv.y-=9.8*DT; b.x+=bv.x*DT; b.y+=bv.y*DT; b.z+=bv.z*DT;
+  if(b.y<BR){ b.y=BR; bv.y=bv.y<-1.5?-bv.y*.6:0; }
+  const drag=b.y<BR+.03?.988:.998; bv.x*=drag; bv.z*=drag;
+  if(Math.abs(b.x)>W-BR){ b.x=Math.sign(b.x)*(W-BR); bv.x*=-.7; }
+  const az=Math.abs(b.z), s=Math.sign(b.z);
+  // posts and crossbar
+  if(Math.abs(az-L)<BR+POST_R){
+    let dx=0, dy=0;
+    if(b.y<GOAL_H) dx=b.x-Math.sign(b.x)*GOAL_HALF_W;
+    if(Math.abs(b.x)<GOAL_HALF_W && Math.abs(b.y-GOAL_H)<BR+POST_R){ dx=0; dy=b.y-GOAL_H; }
+    const dz=b.z-s*L, d=Math.hypot(dx,dy,dz);
+    if((dx||dy) && d<BR+POST_R){
+      const nx=dx/d, ny=dy/d, nz=dz/d, into=bv.x*nx+bv.y*ny+bv.z*nz;
+      if(into<0){ bv.x-=1.7*into*nx; bv.y-=1.7*into*ny; bv.z-=1.7*into*nz; }
+    }
+  }
+  if(Math.abs(pz)>L && Math.abs(px)<GOAL_HALF_W){ // inside the net
+    if(Math.abs(b.z)>L+1.5-BR*.5){ b.z=Math.sign(pz)*(L+1.5-BR*.5); bv.z*=-.04; bv.x*=.4; }
+    if(Math.abs(b.x)>GOAL_HALF_W-BR*.5){ b.x=Math.sign(b.x)*(GOAL_HALF_W-BR*.5); bv.x*=-.15; bv.z*=.5; }
+    if(b.y>GOAL_H-BR*.5){ b.y=GOAL_H-BR*.5; bv.y*=-.15; }
+  } else if(Math.abs(b.z)>L-BR && !(Math.abs(b.x)<GOAL_HALF_W && b.y<GOAL_H)){ b.z=s*(L-BR); bv.z*=-.7; }
+  if(!scored && Math.abs(b.z)>L+BR){ scored=true; S.score[b.z<0?0:1]++; S.msg='Goal!'; pause=3; }
+}
+function step(){
+  if(pause>0){
+    pause-=DT; if(!over) stepBall();
+    if(pause<=0){ if(over){ over=false; S.score=[0,0]; S.time=MATCH; } S.msg=''; kickoff(); }
+    return;
+  }
+  S.time-=DT;
+  if(S.time<=0){ S.time=0; over=true; pause=8; const [r,u]=S.score; S.msg=r===u?'Draw!':r>u?'Red wins!':'Blue wins!'; return; }
+  const b=S.ball, list=Object.entries(S.players);
+  for(const [id,p] of list){
+    const i=inputs[id]||{x:0,z:0}, len=Math.hypot(i.x,i.z), speed=i.s?9:6.5;
+    let vx=0, vz=0;
+    if(len){ p.fx=i.z/len; p.fz=-i.x/len; vx=p.fx*speed; vz=p.fz*speed; }
+    p.x=Math.max(-W,Math.min(W,p.x+vx*DT)); p.z=Math.max(-L,Math.min(L,p.z+vz*DT)); p.cd-=DT;
+    const dx=b.x-p.x, dz=b.z-p.z, d=Math.hypot(dx,dz)||.01, nx=dx/d, nz=dz/d;
+    if(i.k && p.cd<=0 && d<1.3 && b.y<1.4){ bv.x=nx*19+vx*.2; bv.z=nz*19+vz*.2; bv.y=4.2; p.cd=.4; p.kn++; }
+    else if(d<.45+BR && b.y<1.8){
+      b.x=p.x+nx*(.45+BR); b.z=p.z+nz*(.45+BR);
+      const into=(bv.x-vx)*nx+(bv.z-vz)*nz;
+      if(into<0){ bv.x-=1.35*into*nx; bv.z-=1.35*into*nz; }
+    }
+  }
+  for(let a=0;a<list.length;a++) for(let c=a+1;c<list.length;c++){
+    const p=list[a][1], q=list[c][1], dx=q.x-p.x, dz=q.z-p.z, d=Math.hypot(dx,dz)||.01, o=(.9-d)/2;
+    if(o>0){ p.x-=dx/d*o; p.z-=dz/d*o; q.x+=dx/d*o; q.z+=dz/d*o; }
+  }
+  stepBall();
+}
+// ---- surroundings: ring roads with traffic, pavements, street lamps, trees and a lit city skyline beyond the stands ----
+(function(){
+  const city = new THREE.Group(); scene.add(city);
+  const rnd = (()=>{ let t = 7; return ()=>{ t = (t*16807)%2147483647; return t/2147483647; }; })();
+  const RX = FIELD_W/2 + 36, RZB = -62, RZF = 62, RW = 10, ZL = RZF-RZB, ZC = (RZB+RZF)/2;
+  // road surface: asphalt with a dashed centre line and edge lines
+  const rc = document.createElement('canvas'); rc.width = 128; rc.height = 128; { const g = rc.getContext('2d'); g.fillStyle = '#17191c'; g.fillRect(0,0,128,128);
+    for(let i=0;i<500;i++){ g.fillStyle = 'rgba('+(30+rnd()*30|0)+','+(30+rnd()*30|0)+','+(32+rnd()*30|0)+',0.5)'; g.fillRect(rnd()*128, rnd()*128, 2, 2); }
+    g.fillStyle = '#d8d8c8'; g.fillRect(62, 8, 4, 48); g.fillRect(62, 72, 4, 48); g.fillRect(4, 0, 3, 128); g.fillRect(121, 0, 3, 128); }
+  const roadTex = new THREE.CanvasTexture(rc); roadTex.wrapS = roadTex.wrapT = THREE.RepeatWrapping;
+  const roadMat = new THREE.MeshStandardMaterial({map:roadTex, roughness:0.9}), paveMat = new THREE.MeshStandardMaterial({color:0x55585a, roughness:0.95});
+  const road = (len, x, z, rotY, y)=>{ const t = roadTex.clone(); t.needsUpdate = true; t.repeat.set(1, len/9);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(RW, len), new THREE.MeshStandardMaterial({map:t, roughness:0.9})); m.rotation.set(-Math.PI/2, 0, 0);
+    const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = rotY; g.add(m); m.receiveShadow = true; city.add(g);
+    [-1,1].forEach(q=>{ const pv = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.18, len), paveMat); pv.position.set(q*(RW/2+1.2), 0.09-y, 0); g.add(pv); }); };
+  [-1,1].forEach(q=>road(ZL+RW, q*RX, ZC, 0, 0.01));
+  [RZB, RZF].forEach(z=>road(2*RX-RW, 0, z, Math.PI/2, 0.012));
+  // street lamps (warm glowing heads) and trees
+  const lampPos = [], treePos = [];
+  for(let z=RZB; z<=RZF; z+=15){ [-1,1].forEach(q=>{ lampPos.push([q*(RX+RW/2+1.4), z, -q]); treePos.push([q*(RX-RW/2-3), z+4]); }); }
+  for(let x=-RX+12; x<=RX-12; x+=15){ [RZB, RZF].forEach(z=>{ lampPos.push([x, z+(z<0?-1:1)*(RW/2+1.4), z<0?1:-1, true]); treePos.push([x+4, z+(z<0?1:-1)*(RW/2+3)]); }); }
+  const lampPole = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.1,0.15,10,6), new THREE.MeshStandardMaterial({color:0x2a2d30, metalness:0.6, roughness:0.5}), lampPos.length);
+  const lampHead = new THREE.InstancedMesh(new THREE.BoxGeometry(1.6,0.2,0.5), new THREE.MeshBasicMaterial({color:0xffdca0}), lampPos.length);
+  const pool = new THREE.InstancedMesh(new THREE.CircleGeometry(6,20), new THREE.MeshBasicMaterial({color:0xffc678, transparent:true, opacity:0.1, depthWrite:false, blending:THREE.AdditiveBlending}), lampPos.length);
+  const D = new THREE.Object3D();
+  lampPos.forEach((l,i)=>{ D.rotation.set(0,0,0); D.position.set(l[0], 5, l[1]); D.updateMatrix(); lampPole.setMatrixAt(i, D.matrix);
+    D.position.set(l[0]+l[2]*(l[3]?0:0.8), 10.1, l[1]+(l[3]?l[2]*0.8:0)); D.rotation.y = l[3] ? Math.PI/2 : 0; D.updateMatrix(); lampHead.setMatrixAt(i, D.matrix);
+    D.rotation.set(-Math.PI/2,0,0); D.position.set(l[0]+l[2]*(l[3]?0:1.6), 0.03, l[1]+(l[3]?l[2]*1.6:0)); D.updateMatrix(); pool.setMatrixAt(i, D.matrix); });
+  [lampPole, lampHead, pool].forEach(m=>{ m.frustumCulled = false; city.add(m); });
+  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.18,0.25,2.6,6), new THREE.MeshStandardMaterial({color:0x3a2a1c}), treePos.length);
+  const crown = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(2.1,1), new THREE.MeshStandardMaterial({color:0x1f4425, roughness:1, flatShading:true}), treePos.length);
+  treePos.forEach((t,i)=>{ const sc = 0.8+rnd()*0.7; D.rotation.set(0,rnd()*6,0); D.scale.set(sc,sc,sc); D.position.set(t[0], 1.3*sc, t[1]); D.updateMatrix(); trunk.setMatrixAt(i, D.matrix); D.position.set(t[0], 4.1*sc, t[1]); D.scale.set(sc, sc*1.15, sc); D.updateMatrix(); crown.setMatrixAt(i, D.matrix); });
+  D.scale.set(1,1,1); [trunk, crown].forEach(m=>{ m.castShadow = true; m.frustumCulled = false; city.add(m); });
+  // city skyline: boxes with lit windows
+  const winTex = v=>{ const w = document.createElement('canvas'), e = document.createElement('canvas'); w.width = e.width = 64; w.height = e.height = 128;
+    const a = w.getContext('2d'), b = e.getContext('2d'); a.fillStyle = ['#1b2029','#232a33','#2a2622','#1d2527'][v]; a.fillRect(0,0,64,128); b.fillStyle = '#000'; b.fillRect(0,0,64,128);
+    for(let y=6;y<122;y+=12) for(let x=6;x<58;x+=10){ const lit = rnd()<0.45; a.fillStyle = lit ? '#2b2b24' : '#0c1016'; a.fillRect(x,y,6,7); if(lit){ b.fillStyle = ['#ffe3a0','#fff3d0','#bfe0ff','#ffd08a'][rnd()*4|0]; b.fillRect(x,y,6,7); } }
+    const mk = c=>{ const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
+    return new THREE.MeshStandardMaterial({map:mk(w), emissiveMap:mk(e), emissive:0xffffff, emissiveIntensity:0.9, roughness:0.8}); };
+  const mats = [0,1,2,3].map(winTex), spots = [];
+  for(let z=-135; z<=165; z+=17+rnd()*6){ [-1,1].forEach(q=>spots.push([q*(RX+RW/2+16+rnd()*40), z])); }
+  for(let x=-110; x<=110; x+=17+rnd()*6){ spots.push([x, RZB-RW/2-14-rnd()*45]); spots.push([x, RZF+RW/2+14+rnd()*40]); }
+  spots.forEach(sp=>{ const w = 10+rnd()*12, d = 10+rnd()*10, h = 14+rnd()*rnd()*60, g = new THREE.BoxGeometry(w, h, d), uv = g.attributes.uv;
+    for(let i=0;i<uv.count;i++) uv.setXY(i, uv.getX(i)*w/8, uv.getY(i)*h/10);
+    const b = new THREE.Mesh(g, mats[rnd()*4|0]); b.position.set(sp[0], h/2, sp[1]); city.add(b); });
+  // traffic: cars loop round the ring road with head- and tail-lights
+  const PER = 2*ZL + 2*(2*RX), NC = 22, carD = new THREE.Object3D();
+  const body = new THREE.InstancedMesh(new THREE.BoxGeometry(1.9,0.9,4.4), new THREE.MeshStandardMaterial({color:0xffffff, roughness:0.4, metalness:0.5}), NC);
+  const cab = new THREE.InstancedMesh(new THREE.BoxGeometry(1.65,0.6,2.3), new THREE.MeshStandardMaterial({color:0x10151a, roughness:0.2, metalness:0.7}), NC);
+  const lights = new THREE.InstancedMesh(new THREE.BoxGeometry(0.4,0.22,0.1), new THREE.MeshBasicMaterial({color:0xffffff}), NC*4);
+  const cars = []; const cc = new THREE.Color();
+  for(let i=0;i<NC;i++){ cars.push({s:i*PER/NC + rnd()*10, v:6+rnd()*6, lane:rnd()<0.5?1:-1}); body.setColorAt(i, cc.setHSL(rnd(), 0.5, 0.35)); }
+  for(let i=0;i<NC;i++){ lights.setColorAt(i*4, cc.set(0xfff4d0)); lights.setColorAt(i*4+1, cc.set(0xfff4d0)); lights.setColorAt(i*4+2, cc.set(0xff2020)); lights.setColorAt(i*4+3, cc.set(0xff2020)); }
+  [body, cab, lights].forEach(m=>{ m.frustumCulled = false; city.add(m); });
+  const place = s=>{ s = ((s%PER)+PER)%PER; // loop: up the +x road, across the far end, down the -x road, back across the goal end
+    if(s < ZL) return [RX, RZB+s, 0, 1]; s -= ZL; if(s < 2*RX) return [RX-s, RZF, -1, 0]; s -= 2*RX; if(s < ZL) return [-RX, RZF-s, 0, -1]; s -= ZL; return [-RX+s, RZB, 1, 0]; };
+  cityStep = function(dt){
+    cars.forEach((c,i)=>{ c.s += c.v*dt; const q = place(c.s), hx = q[2], hz = q[3], px = hz*2.4*c.lane*0+hz*2.4, pz = -hx*2.4, yaw = Math.atan2(hx, hz);
+      const X = q[0]+px, Z = q[1]+pz;
+      carD.rotation.set(0, yaw, 0); carD.position.set(X, 0.7, Z); carD.updateMatrix(); body.setMatrixAt(i, carD.matrix);
+      carD.position.set(X - hx*0.2, 1.4, Z - hz*0.2); carD.updateMatrix(); cab.setMatrixAt(i, carD.matrix);
+      [[0.6,2.2],[-0.6,2.2],[0.6,-2.2],[-0.6,-2.2]].forEach((l,k)=>{ carD.position.set(X + hx*l[1] + hz*l[0], 0.75, Z + hz*l[1] - hx*l[0]); carD.updateMatrix(); lights.setMatrixAt(i*4+k, carD.matrix); }); });
+    body.instanceMatrix.needsUpdate = cab.instanceMatrix.needsUpdate = lights.instanceMatrix.needsUpdate = true; };
+})();
+
+// ---------- networking ----------
+function send(c, data){ if(c && c.open) c.send(data); }
+
+function fail(text){
+  running = false;
+  if(peer) peer.destroy();
+  $('menu').hidden = false; $('hud').hidden = $('bar').hidden = true;
+  $('msg').textContent = ''; $('status').textContent = text;
+  $('host').disabled = $('join').disabled = false;
+}
+function start(code){
+  running = true; location.hash = code;
+  $('menu').hidden = true; $('hud').hidden = $('bar').hidden = false;
+  $('invite').textContent = 'Copy invite link (room ' + code + ')';
+  document.activeElement.blur();
+}
+function begin(text){
+  $('status').textContent = text;
+  $('host').disabled = $('join').disabled = true;
+}
+
+$('host').onclick = () => {
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const code = Array.from({length:5}, () => A[Math.random()*A.length|0]).join('');
+  begin('Creating room...');
+  isHost = true; myId = 'host';
+  S.players = {}; S.score = [0,0]; S.time = MATCH; S.msg = ''; pause = 0; over = false;
+  peer = new Peer(PREFIX + code);
+  peer.on('open', () => { if(running) return; addPlayer('host', $('name').value); kickoff(); start(code); });
+  peer.on('error', e => { if(!running) fail('Could not create the room (' + e.type + '). Try again.'); });
+  peer.on('disconnected', () => { if(!peer.destroyed) peer.reconnect(); });
+  peer.on('connection', c => {
+    c.on('data', d => {
+      if(!d) return;
+      if(d.type === 'hello' && !S.players[c.peer]){
+        if(Object.keys(S.players).length >= 6){ send(c,{type:'full'}); return; }
+        conns[c.peer] = c; addPlayer(c.peer, d.name);
+        send(c, {type:'welcome', id:c.peer});
+      } else if(d.type === 'input' && S.players[c.peer]){
+        const n = v => Math.max(-1, Math.min(1, Number(v) || 0));
+        inputs[c.peer] = {x:n(d.x), z:n(d.z), k:!!d.k, s:!!d.s};
+      }
+    });
+    const drop = () => { delete conns[c.peer]; delete inputs[c.peer]; delete S.players[c.peer]; };
+    c.on('close', drop); c.on('error', drop);
+  });
+};
+
+$('join').onclick = () => {
+  const code = $('code').value.trim().toUpperCase();
+  if(code.length !== 5){ $('status').textContent = 'Enter the 5-character room code.'; return; }
+  begin('Connecting...');
+  isHost = false;
+  peer = new Peer();
+  peer.on('error', e => fail(e.type === 'peer-unavailable' ? 'No room with that code. Check it with your host.' : 'Connection failed (' + e.type + ').'));
+  peer.on('open', () => {
+    hostConn = peer.connect(PREFIX + code);
+    hostConn.on('open', () => send(hostConn, {type:'hello', name:$('name').value}));
+    hostConn.on('data', d => {
+      if(d.type === 'welcome'){ myId = d.id; S.players = {}; start(code); }
+      else if(d.type === 'full') fail('That room is full.');
+      else if(d.type === 'state') S = d.s;
+    });
+    hostConn.on('close', () => { if(running) fail('The host left the game.'); });
+  });
+  setTimeout(() => { if(!running && !$('menu').hidden && $('status').textContent === 'Connecting...') fail('Timed out. A firewall may be blocking the connection.'); }, 12000);
+};
+
+$('code').value = location.hash.slice(1,6);
+$('invite').onclick = e => {
+  navigator.clipboard.writeText(location.href).then(
+    () => e.target.textContent = 'Link copied',
+    () => e.target.textContent = location.href);
+  e.target.blur();
+};
+
+// ---------- input ----------
+const keys = {};
+addEventListener('keydown', e => {
+  if(e.target.tagName === 'INPUT') return;
+  keys[e.code] = true;
+  if(running && (e.code === 'Space' || e.code.startsWith('Arrow'))) e.preventDefault();
+});
+addEventListener('keyup', e => keys[e.code] = false);
+addEventListener('blur', () => { for(const k in keys) keys[k] = false; });
+const down = (...c) => c.some(k => keys[k]) ? 1 : 0;
+const readInput = () => ({
+  x: down('KeyD','ArrowRight') - down('KeyA','ArrowLeft'),
+  z: down('KeyS','ArrowDown') - down('KeyW','ArrowUp'),
+  k: !!down('Space'), s: !!down('ShiftLeft','ShiftRight')
+});
+
+
+
+
+
+// ---------- loops ----------
+let last=performance.now(), acc=0, tick=0;
+setInterval(()=>{
+  const now=performance.now(); acc+=Math.min(.25,(now-last)/1000); last=now;
+  if(!running){ acc=0; return; }
+  while(acc>=DT){
+    acc-=DT; tick++;
+    if(isHost){ inputs.host=readInput(); step(); if(tick%2===0) Object.values(conns).forEach(c=>send(c,{type:'state',s:S})); }
+    else if(tick%2===0) send(hostConn,{type:'input',...readInput()});
+  }
+},1000/60);
+const target=new THREE.Vector3(), prev=new THREE.Vector3(), vel=new THREE.Vector3(), axis=new THREE.Vector3();
+let crowdT=0, camZ=0, then=performance.now();
+function render(now){
+  requestAnimationFrame(render);
+  const dt=Math.max(.001,Math.min(.05,(now-then)/1000||.016)); then=now;
+  for(const id in meshes) if(!S.players[id]){ scene.remove(meshes[id].root); delete meshes[id]; }
+  for(const [id,p] of Object.entries(S.players)){
+    if(!meshes[id]){ meshes[id]=makePlayer(p,id); meshes[id].root.position.set(p.x,0,p.z); }
+    const m=meshes[id], o=m.root.position, ox=o.x, oz=o.z;
+    o.lerp(target.set(p.x,0,p.z),.4); m.root.rotation.y=Math.atan2(p.fx,p.fz);
+    m.animate(dt,Math.hypot(o.x-ox,o.z-oz)/dt,p.kn);
+  }
+  prev.copy(ballMesh.position);
+  ballMesh.position.lerp(target.set(S.ball.x,S.ball.y,S.ball.z),.5);
+  if(prev.distanceTo(ballMesh.position)>8) prev.copy(ballMesh.position); // kickoff reset
+  vel.subVectors(ballMesh.position,prev).divideScalar(dt);
+  const dist=Math.hypot(vel.x,vel.z)*dt;
+  if(dist>1e-4) ballMesh.rotateOnWorldAxis(axis.set(vel.z,0,-vel.x).normalize(),dist/BR);
+  nets.forEach(n=>n(dt,ballMesh.position,prev,vel));
+  camZ+=(ballMesh.position.z*.75-camZ)*.05;
+  const far=Math.min(1.25,Math.max(1,1.4/camera.aspect));
+  camera.position.set(23*far,14*far,camZ); camera.lookAt(-1,0,camZ);
+  if(cityStep) cityStep(dt);
+  crowdT+=dt; const jump=S.msg==='Goal!'?.16:.012;
+  for(const f of bowlFans) f.m.position.y=Math.abs(Math.sin(crowdT*(jump>.1?7:2)+f.tag*1.7))*jump;
+  $('red').textContent='Red '+S.score[0]; $('blue').textContent=S.score[1]+' Blue';
+  const t=Math.ceil(S.time); $('clock').textContent=Math.floor(t/60)+':'+String(t%60).padStart(2,'0');
+  $('msg').textContent=running?S.msg:'';
+  if(composer){ gradePass.uniforms.time.value=(now/1000)%10; composer.render(dt); } else renderer.render(scene,camera);
+}
+requestAnimationFrame(render);
+</script>
+</body>
+</html>
