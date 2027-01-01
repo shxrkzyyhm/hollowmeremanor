@@ -85,6 +85,10 @@ button:focus{outline:4px solid #fff;outline-offset:2px}
 #nm{font:inherit;font-size:22px;margin-top:10px;padding:10px 14px;width:min(16em,80vw);border:2px solid #6db4ff;border-radius:4px;background:#0a1424;color:#fff;user-select:text;-webkit-user-select:text}
 #msg.home footer{padding:0;background:none}
 #msg.social{justify-content:safe center}
+#pops{position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top,0px));width:min(440px,94vw);z-index:9;display:flex;flex-direction:column;gap:6px;pointer-events:none}
+#pops>div{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:#0c1426f7;border:2px solid #6db4ff;border-radius:8px;padding:10px 12px;color:#fff;font-size:14px;pointer-events:auto;box-shadow:0 6px 24px #000a}
+#pops span{flex:1;min-width:150px}
+#pops button{min-width:0;width:auto;margin:0;padding:7px 14px;font-size:13px}
 #msg.menu.cust button{margin:1px 0;padding:6px 18px;font-size:13px}
 #msg.menu.home #pbtn{position:fixed;right:14px;bottom:calc(14px + env(safe-area-inset-bottom,0px));width:62px;height:62px;min-width:0;margin:0;padding:10px;border:2px solid #6db4ff;border-radius:50%;display:grid;place-items:center;z-index:4}
 #pbtn svg{width:100%;height:100%;fill:currentColor}
@@ -1416,7 +1420,7 @@ function maybeRequest(){
   if(save.requests.length>=8||Math.random()>.55)return'';
   const seen=[...blues(),...oranges()].map(c=>c.name).filter(n=>playerOf(n)&&!isFriend(n)&&!save.requests.includes(n)&&!save.sent[n]);
   if(!seen.length)return'';
-  const n=any(seen);save.requests.push(n);keep();toast(n+' sent you a friend request');
+  const n=any(seen);save.requests.push(n);keep();
   return`<br>👋 ${esc(n)} sent you a friend request`}
 const ggLines=()=>opts.botchat?'<br><small>'+shuffle([...blues(),...oranges()]).slice(0,2).map(c=>`<b style="color:${isBlue(c)?'#8fc0ff':'#ffb08f'}">${esc(c.name)}:</b> ${any(['GG','GG!','gg wp','Good game!','Rematch?','That was close.'])}`).join(' · ')+'</small>':'';
 
@@ -2464,7 +2468,7 @@ function netSocial(conn,key,m){
     if(m.kind=='clan'){r.clan=String(m.clan||'').trim().slice(0,14)||'Clan';r.col=/^#[0-9a-f]{6}$/i.test(m.col)?m.col:'#ffffff'}
     const list=save.netReqs=netReqs().filter(x=>!(x.kind==r.kind&&netKey(x.name)==key));
     if(list.length>=20)return;
-    list.push(r);toast(name+(r.kind=='clan'?' invited you to a clan':' sent you a friend request'));
+    list.push(r);
   }else if(m.kind=='friend-yes'&&sent['friend:'+key]){delete sent['friend:'+key];if(!has(netFriends(),name))netFriends().push(name);toast(name+' accepted your friend request')}
   else if(m.kind=='clan-yes'&&sent['clan:'+key]){delete sent['clan:'+key];if(!has(clanMates(),name))clanMates().push(name);toast(name+' joined your clan')}
   else return;
@@ -2488,6 +2492,42 @@ function connectScreen(){
     ['Back',profileScreen]]);
   netStatus();focusFirst();
 }
+/* ---------- pop-ups at the top of the screen ---------- */
+const popBox=document.createElement('div');popBox.id='pops';popBox.setAttribute('aria-live','polite');document.body.append(popBox);
+let popSig='',popNote=null,wasState=null,wasAway=null;
+function popRow(text,buttons){
+  const row=document.createElement('div');row.innerHTML=`<span>${text}</span>`;
+  for(const[label,fn]of buttons){const e=document.createElement('button');e.textContent=label;e.onclick=()=>{e.blur();fn();drawPops()};row.append(e)}
+  popBox.append(row);
+}
+const popSay=text=>{popNote={text,until:Date.now()+5000}};
+// say when the connection changes
+function popWatch(){
+  const away=!!save.away,state=USER?USER.state:null;
+  if(wasAway!==null&&away!==wasAway)popSay(away?'You are now appearing offline':'You are now appearing online');
+  else if(state!==wasState){
+    if(state=='ready'&&!away)popSay('🟢 You are online');
+    else if(state=='connecting'&&wasState=='ready')popSay('🟠 Connection lost. Reconnecting…');
+    else if(state=='error')popSay('🔴 Could not connect. Check your internet.');
+    else if(state=='taken')popSay('🔴 That username is in use right now');
+    else if(!state&&wasState=='ready')popSay('⚪ You are offline');
+  }
+  wasAway=away;wasState=state;
+}
+function drawPops(){
+  popWatch();
+  if(popNote&&Date.now()>popNote.until)popNote=null;
+  const ask=netReqs()[0],bot=save.requests[0];
+  const sig=JSON.stringify([INV&&[INV.name,INV.duel],ask,bot,popNote&&popNote.text]);
+  if(sig==popSig)return;popSig=sig;popBox.textContent='';
+  if(INV)popRow(`<b>${esc(INV.name)}</b> ${INV.duel?'challenges you to a 1v1':'invited you to their party'}`,[['Accept',netAccept],['Decline',netDecline]]);
+  // one request of each sort at a time, the next appears once it is answered
+  if(ask)popRow(`<b>${esc(ask.name)}</b> ${ask.kind=='clan'?`invited you to the clan <b style="color:${ask.col}">${esc(ask.clan)}</b>`:'sent you a friend request'}`,[['Accept',()=>netAnswer(ask,true)],['Decline',()=>netAnswer(ask,false)]]);
+  if(bot){const done=()=>{drawParty();if(refresh&&!run&&refresh.box.isConnected)refresh()};
+    popRow(`<b>${esc(bot)}</b> sent you a friend request`,[['Accept',()=>{addFriend(bot);done()}],['Decline',()=>{save.requests=save.requests.filter(x=>x!=bot);keep();done()}]])}
+  if(popNote)popRow(esc(popNote.text),[['✕',()=>{popNote=null}]]);
+}
+setInterval(drawPops,400);
 /* being online: your username is your address while the game is open */
 const netReady=()=>typeof Peer=='function'||(screen('Online play unavailable','PeerJS could not be loaded. Check your internet connection and reload the page.',[['Back',menu]]),false);
 function netStatus(){
@@ -2529,24 +2569,14 @@ function netIncoming(conn){
   const gone=()=>{if(INV&&INV.conn===conn)netInviteGone();else if(NET&&!NET.host&&NET.conn===conn)netFail('Disconnected','The connection to the party leader was lost.')};
   conn.on('close',gone);conn.on('error',gone);
 }
-function netShowInvite(){
-  if(!INV)return;
-  if(run)return toast(INV.name+' invited you. Go to the main menu to answer.');
-  if(atHome()){partyWin.open=true;partyWin.tab='online';return drawParty()}
-  screen('Party invite',`<b>${esc(INV.name)}</b> ${INV.duel?'challenges you to a 1v1.':'wants you in their party.'}`,[['Accept',netAccept],['Decline',netDecline]]);
-  $('msg').dataset.invite='1';focusFirst();
-}
-function netInviteGone(){
-  INV=null;toast('The invite was withdrawn');
-  if(atHome())return drawParty();
-  if(!run&&$('msg').querySelector('h1')?.textContent=='Party invite'){if(NET)netLobby();else menu()}
-}
+function netShowInvite(){if(!INV)return;drawParty();drawPops()}
+function netInviteGone(){INV=null;toast('The invite was withdrawn');drawParty();drawPops()}
 function netDecline(){
   const v=INV;INV=null;if(v){netSend(v.conn,{t:'no',why:'declined'});setTimeout(()=>v.conn.close(),250)}
-  if(atHome())return drawParty();
-  if(NET)netLobby();else menu();
+  drawParty();drawPops();
 }
 function netAccept(){
+  if((run||paused)&&(ranked||tour))return toast('Finish your match first');
   const v=INV;INV=null;if(!v)return menu();
   menu();
   const n=NET={host:false,conn:v.conn,leader:v.name,players:[],inMatch:false,joined:false,taps:0,held:false,sent:'',sentAt:0,seen:Date.now()};
