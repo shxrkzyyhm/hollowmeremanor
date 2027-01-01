@@ -71,7 +71,7 @@ body.play #dash.open{display:block}#dash [data-p]{display:none}#dash [data-p].on
   <h2>Map</h2><div id="maps"></div>
   <label class="opt"><input type="checkbox" id="cr"><span>Crash physics<small>Roll, jump, crumple and smash. Parts and wheels break off.</small></span></label>
   <label class="opt" style="display:block"><span>Crash damage: <b id="dkv">100%</b><small>0% is indestructible, 300% is scrap metal. Crash physics must be on.</small></span><input type="range" id="dk" min="0" max="300" step="25" value="100" style="width:100%"></label>
-  <button class="mbtn" id="mm">Garage: build your own car or bike</button>
+  <button class="mbtn" id="mm">Workshop: build your own car or bike</button>
   <button class="mbtn" id="rc">Start a 3-lap race</button>
   <button id="go">Start driving</button>
 </div>
@@ -121,7 +121,7 @@ function buildRoad(cx){
   for(let i=0;i<N;i++)for(let b=0;b<5;b++){const c=b%4==0?wh:b==2?(i%2?ye:asp):asp,n=pos.length/3;pos.push(...P(i,O[b]),...P(i,O[b+1]),...P(i+1,O[b]),...P(i+1,O[b+1]));for(let k=0;k<4;k++)col.push(c.r,c.g,c.b);const u0=(cx-240+i*st)/4,u1=(cx-240+(i+1)*st)/4;uv.push(O[b]/4,u0,O[b+1]/4,u0,O[b]/4,u1,O[b+1]/4,u1);idx.push(n,n+1,n+2,n+1,n+3,n+2)}
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();
   roadMesh=new THREE.Mesh(g,roadMat);scene.add(roadMesh)}
-function env(t){skyG.position.copy(cam.position);clouds.rotation.y=t*.00003;water.position.x=cam.position.x;water.position.z=cam.position.z;for(const k of['map','normalMap','roughnessMap'])water.material[k].offset.set((cam.position.x/700*40+t*.00002)%1,(-cam.position.z/700*40+t*.000013)%1);if(!M.circuit&&Math.abs(cam.position.x-roadX)>110)buildRoad(Math.round(cam.position.x))}
+function env(t){economy(t);roam(t);skyG.position.copy(cam.position);clouds.rotation.y=t*.00003;water.position.x=cam.position.x;water.position.z=cam.position.z;for(const k of['map','normalMap','roughnessMap'])water.material[k].offset.set((cam.position.x/700*40+t*.00002)%1,(-cam.position.z/700*40+t*.000013)%1);if(!M.circuit&&Math.abs(cam.position.x-roadX)>110)buildRoad(Math.round(cam.position.x))}
 
 // ---------- shared decor ----------
 const geo={trunk:new THREE.CylinderGeometry(.3,.4,2.4,5),leaf:new THREE.ConeGeometry(1.8,5,6),rock:new THREE.DodecahedronGeometry(1.2),cact:new THREE.CylinderGeometry(.3,.35,3,6),arm:new THREE.CylinderGeometry(.2,.2,1.2,5),bush:new THREE.IcosahedronGeometry(1,0),crown:new THREE.IcosahedronGeometry(2.1,0)};
@@ -280,9 +280,116 @@ function envFor(i){if(envCache[i])return envCache[i];const m=maps[i],sc=new THRE
   const s=new THREE.Mesh(new THREE.SphereGeometry(5,12,8),new THREE.MeshBasicMaterial({color:new THREE.Color(8,7.5,6)}));s.position.set(80,120,40).normalize().multiplyScalar(40);sc.add(s);
   return envCache[i]=pmrem.fromScene(sc,.02).texture}
 const shiny=(m,k)=>{m.envMap=envTex;m.envMapIntensity=k;m.userData.env=true;return m};
-function useTextures(i){envTex=envFor(i);const t=(maps[i].circuit?TX.grass:[TX.grass,TX.sand,TX.snow][i]);
+function useTextures(i){envTex=envFor(i);const t=(maps[i].circuit?TX.grass:[TX.grass,TX.sand,TX.snow][maps[i].tex??i]||TX.grass);
   for(const k of['map','normalMap','roughnessMap']){t[k].repeat.set(16,16);tMat[k]=t[k]}
   tMat.needsUpdate=true;scene.traverse(o=>{const m=o.material;if(m&&m.userData&&m.userData.env){m.envMap=envTex;m.needsUpdate=true}})}
+
+// ---------- new maps ----------
+const flatTree=(g,r,x,z,h)=>{const s=.8+r()*.6;put(g,geo.trunk,dm.trunk,x,h+1.2*s,z,s);put(g,geo.crown,dm.crown,x,h+4*s,z,s)};
+maps.push({name:'Metro City',desc:'Tower blocks, football stadiums and city park wildlife',town:.9,zoo:['deer','deer','flamingo'],sky:0xd5e4f0,top:0x5b8fcc,wl:-10,wc:0x3f8fc4,fog:[150,320],road:0x33363c,sw:'linear-gradient(90deg,#55606e,#9fb4c8,#4f8a3f)',
+  h:()=>0,col:(h,x,z,c)=>c.setHSL(.27,.25,.36+.04*Math.sin(x*.08)*Math.sin(z*.08)),decor:flatTree},
+ {name:'Safari Plains',desc:'Elephants, giraffes and zebras beside lodges and a stadium',town:.2,zoo:['elephant','giraffe','zebra','zebra'],tex:1,sky:0xf6dfae,top:0x6ea9d6,wl:-6,wc:0x5aa6a0,fog:[150,320],road:0x7a5c40,sw:'linear-gradient(90deg,#c9a14f,#d8bd6a,#6b7f34)',
+  h:(x,z)=>1.2*Math.sin(x*.015)*Math.cos(z*.017),col:(h,x,z,c)=>c.setHSL(.12,.5,.47+.06*Math.sin(x*.07+z*.05)),decor:(g,r,x,z,h)=>{r()<.5?put(g,geo.bush,dm.bush,x,h+.5,z,.6+r()):flatTree(g,r,x,z,h)}});
+for(const[name,desc,pts,more]of[
+ ['City Street Circuit','Race between tower blocks and football grounds',[[-150,-90],[40,-90],[60,-30],[150,-30],[150,90],[50,90],[30,30],[-60,30],[-80,100],[-150,100]],{town:.9,zoo:['flamingo','deer'],sw:'linear-gradient(90deg,#55606e,#d8372c,#eee)'}],
+ ['Wildwood Speedway','Fast forest loop with deer, elephants and giraffes',[[-140,-70],[-20,-110],[110,-90],[165,-10],[110,50],[140,110],[20,120],[-50,60],[-150,80],[-175,0]],{town:.15,zoo:['deer','elephant','giraffe','zebra'],sw:'linear-gradient(90deg,#2f6b3a,#8a6038,#eee)'}]
+])maps.push(Object.assign({},apex,{name,desc,pts,start:[(pts[0][0]+pts[1][0])/2,pts[0][1]]},more));
+
+// ---------- buildings, football stadiums, wildlife ----------
+const lam=c=>new THREE.MeshLambertMaterial({color:c}),cube=new THREE.BoxGeometry(1,1,1),ballG=new THREE.SphereGeometry(.5,10,8);
+const block=(g,m,w,h,d,x,y,z,geom=cube)=>{const o=new THREE.Mesh(geom,m);o.scale.set(w,h,d);o.position.set(x,y,z);g.add(o);return o};
+const winTex=c=>{const v=document.createElement('canvas');v.width=v.height=64;const x=v.getContext('2d');x.fillStyle=c;x.fillRect(0,0,64,64);for(let i=0;i<4;i++)for(let j=0;j<4;j++){x.fillStyle=(i*3+j*5)%7<2?'#ffe9a0':'#2d4358';x.fillRect(i*16+3,j*16+3,10,9)}const t=new THREE.CanvasTexture(v);t.wrapS=t.wrapT=THREE.RepeatWrapping;return new THREE.MeshLambertMaterial({map:t})};
+const walls=['#b9b2a6','#a8573f','#7d8f9e','#d8d2c4'].map(winTex),roofM=lam(0x44484e);
+let ground=null;
+function footballGround(){if(ground)return copyGround();
+  const g=ground=new THREE.Group(),conc=lam(0x9aa0a4),white=lam(0xffffff),grassA=lam(0x2f8a3c),grassB=lam(0x3a9a46),red=lam(0xc0392b),steel=lam(0x6d757c);
+  block(g,conc,66,6,50,0,-2.9,0);
+  for(let i=0;i<8;i++)block(g,i%2?grassA:grassB,5,.1,30,-17.5+i*5,.15,0);
+  for(const z of[-15,15])block(g,white,40,.05,.3,0,.23,z);
+  for(const x of[-20,0,20])block(g,white,.3,.05,30,x,.23,0);
+  const ring=new THREE.Mesh(new THREE.RingGeometry(4,4.3,32),white);ring.rotation.x=-Math.PI/2;ring.position.y=.24;g.add(ring);
+  for(const x of[-20,20]){for(const z of[-3,3])block(g,white,.2,2.4,.2,x,1.3,z);block(g,white,.2,.2,6.2,x,2.5,0)}
+  const seats=[];
+  for(let k=0;k<4;k++){const y=1+k*1.4;
+    for(const s of[-1,1]){block(g,k%2?red:conc,44,y,2,0,y/2,s*(17+k*2));block(g,k%2?red:conc,2,y,30,s*(23+k*2.6),y/2,0);
+      for(let x=-21;x<=21;x+=1.5)seats.push([x,y+.4,s*(17+k*2)]);for(let z=-14;z<=14;z+=1.5)seats.push([s*(23+k*2.6),y+.4,z])}}
+  const fans=new THREE.InstancedMesh(cube,lam(0xffffff),seats.length),d=new THREE.Object3D(),kit=[0xd8372c,0x1463d6,0xffffff,0xe8c547].map(c=>new THREE.Color(c));
+  seats.forEach((p,i)=>{d.position.set(...p);d.scale.set(.6,.9,.6);d.updateMatrix();fans.setMatrixAt(i,d.matrix);fans.setColorAt(i,kit[(i*7)%4])});g.add(fans);
+  for(const x of[-31,31])for(const z of[-23,23]){block(g,steel,.7,18,.7,x,9,z);block(g,white,4,2,1,x,18.5,z)}
+  return copyGround()}
+// clones lose crowd colours in some three.js versions, so hand them over
+function copyGround(){const c=ground.clone();ground.children.forEach((o,i)=>{if(o.isInstancedMesh){const n=c.children[i];n.instanceMatrix=o.instanceMatrix;n.instanceColor=o.instanceColor;n.count=o.count}});return c}
+const protos={};
+function animal(kind){if(protos[kind])return protos[kind].clone();
+  const g=new THREE.Group(),[col,bw,bh,bd,leg,neck]={deer:[0x9a6a3c,.7,.8,1.6,1,.9],zebra:[0xf0f0f0,.8,.9,1.8,1,.8],elephant:[0x8b8f96,2,2,3.2,1.6,.4],giraffe:[0xd9a441,1,1.2,2,2.6,3],flamingo:[0xf27c9b,.5,.5,.9,1.1,.9]}[kind],m=lam(col),dk=lam(0x2a2422);
+  block(g,m,bw,bh,bd,0,leg+bh/2,0,ballG).scale.multiplyScalar(1.15);
+  for(const x of kind==='flamingo'?[0]:[-1,1])for(const z of[-1,1])block(g,kind==='flamingo'?m:dk,bw*.18,leg+.2,bw*.18,x*bw*.3,leg/2,z*bd*.32);
+  const hy=leg+bh+neck*.8;block(g,m,bw*.3,neck+.4,bw*.3,0,leg+bh*.6+neck/2,bd*.45);block(g,m,bw*.55,bh*.5,bw*.9,0,hy,bd*.55);
+  if(kind==='elephant'){block(g,m,.4,1.8,.4,0,hy-1,bd*.55+1);for(const x of[-1,1]){block(g,m,.15,1.5,1.2,x*.9,hy,bd*.4);block(g,lam(0xfff6e0),.14,.14,1,x*.4,hy-.5,bd*.55+1)}}
+  if(kind==='zebra')for(let i=-2;i<3;i++)block(g,dk,bw*1.17,bh*1.02,.1,0,leg+bh/2,i*.33);
+  if(kind==='deer')for(const x of[-1,1])block(g,dk,.07,.7,.07,x*.2,hy+.5,bd*.5).rotation.z=-x*.5;
+  if(kind==='giraffe')for(let i=0;i<6;i++)block(g,lam(0x7a4a1e),.34,.34,.34,(i%2?.45:-.45),leg+.5+(i%3)*.3,-.7+i*.28);
+  protos[kind]=g;return g.clone()}
+function populate(grp,cx,cz){
+  const solids=[],animals=[],taken=[];if(!M.zoo)return{solids,animals,taken};
+  const r=rng(((cx*19349663)^(cz*83492791)^7)>>>0),ox=cx*CS,oz=cz*CS;
+  const clear=(x,z,hw,hd)=>!nearGarage(x,z,hw,hd)&&(M.circuit?nearT(x,z).d>WALL+14+Math.hypot(hw,hd):[-hw,0,hw].every(dx=>Math.abs(z-roadZ(x+dx))>hd+9));
+  const solid=(x,z,hw,hd)=>{solids.push({x,z,hw,hd});taken.push({x,z,hw,hd})};
+  const m4=n=>((n%4)+4)%4;
+  if(m4(cx)===1&&m4(cz)===1&&clear(ox,oz,33,25)){const s=footballGround();s.position.set(0,H(ox,oz),0);grp.add(s);solid(ox,oz,33,25)}
+  else if(r()<M.town)for(const dx of[-22,22])for(const dz of[-22,22]){
+    const x=ox+dx+(r()-.5)*8,z=oz+dz+(r()-.5)*8,w=9+r()*9,d=9+r()*9,h=7+r()*r()*34;
+    if(r()<.3||!clear(x,z,w/2,d/2))continue;
+    const geom=new THREE.BoxGeometry(w,h,d),uv=geom.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*Math.round(w/8+1),uv.getY(i)*Math.round(h/10+1));
+    const y=H(x,z),b=new THREE.Mesh(geom,walls[r()*4|0]);b.position.set(x-ox,y+h/2-.5,z-oz);b.userData.own=1;grp.add(b);block(grp,roofM,w+.6,.6,d+.6,x-ox,y+h-.3,z-oz);solid(x,z,w/2,d/2)}
+  for(let i=0;i<5;i++){const x=ox+(r()-.5)*CS,z=oz+(r()-.5)*CS;
+    if(!clear(x,z,6,6)||taken.some(t=>Math.abs(x-t.x)<t.hw+6&&Math.abs(z-t.z)<t.hd+6))continue;
+    const o=animal(M.zoo[r()*M.zoo.length|0]);grp.add(o);animals.push({o,x,z,ox,oz,a:r()*6.3,fx:0,fz:0,solids})}
+  return{solids,animals,taken}}
+function roam(t){for(const v of chunks.values())for(const a of v.animals){
+  const k=t*.00025+a.a;let x=a.x+Math.cos(k)*4+a.fx,z=a.z+Math.sin(k)*4+a.fz,yaw=-k;
+  if(body){const dx=x-body.p.x,dz=z-body.p.z,d=Math.hypot(dx,dz);if(d<14&&d>.1){const step=(14-d)*.05,nx=a.fx+dx/d*step,nz=a.fz+dz/d*step;
+    if(!a.solids.some(s=>Math.abs(a.x+nx-s.x)<s.hw+4&&Math.abs(a.z+nz-s.z)<s.hd+4)){a.fx=clamp(nx,-25,25);a.fz=clamp(nz,-25,25)}yaw=Math.atan2(dx,dz)}}
+  a.o.position.set(x-a.ox,H(x,z)+Math.abs(Math.sin(t*.006+a.a))*.12,z-a.oz);a.o.rotation.y=yaw}}
+function hitSolids(){const b=body,pad=1.6;for(const v of chunks.values())for(const s of v.solids){
+  const dx=b.p.x-s.x,dz=b.p.z-s.z,px=s.hw+pad-Math.abs(dx),pz=s.hd+pad-Math.abs(dz);if(px<=0||pz<=0)continue;
+  const k=px<pz?'x':'z',n=Math.sign(k==='x'?dx:dz)||1;b.p[k]+=n*Math.min(px,pz);if(b.v[k]*n<0)b.v[k]*=-.25}}
+
+// ---------- money, owned cars and in-world garages ----------
+const STARTERS=['Apex GT','Viper 600'];
+let money=0,owned=new Set(STARTERS);
+try{money=+localStorage.getItem('nodes_money')||0;for(const n of JSON.parse(localStorage.getItem('nodes_owned')||'[]'))owned.add(n)}catch(e){}
+const saveMoney=()=>{try{localStorage.setItem('nodes_money',Math.floor(money));localStorage.setItem('nodes_owned',JSON.stringify([...owned]))}catch(e){}};
+const priceOf=c=>Math.max(400,Math.round((c.spd+c.acc*2-70)*60/100)*100),locked=i=>i<cars.length&&!owned.has(cars[i].name);
+// free roam: one garage every 400 m beside the road. Circuits: a pit bay beside the start straight.
+function garageSpot(x){if(M.circuit){const a=trackAt(8,9.5),b=trackAt(8,WALL+6);return{x:a.x,z:a.z,bx:b.x,bz:b.z}}
+  const gx=45+400*Math.round((x-45)/400),z=roadZ(gx)+10;return{x:gx,z,bx:gx,bz:z+9}}
+const nearGarage=(x,z,hw,hd)=>{if(M.circuit)return false;const g=garageSpot(x);return Math.abs(x-g.x)<hw+10&&Math.abs(z-g.bz+3)<hd+12};
+let shed=null,shedUI=null,prevE=null,saveAt=0;
+function buildShed(){shed=new THREE.Group();const b=new THREE.Group(),wall=lam(0xd9d4c7),roof=lam(0xc0392b),dk=lam(0x2a2d31),gold=lam(0xf4c430);
+  block(b,wall,12,5,.5,0,2.5,3);for(const x of[-6,6])block(b,wall,.5,5,6,x,2.5,0);block(b,roof,13,.6,7.4,0,5.3,0);block(b,dk,12,3,6,0,-1.45,0);
+  const c=document.createElement('canvas');c.width=256;c.height=64;const q=c.getContext('2d');q.fillStyle='#1b1d21';q.fillRect(0,0,256,64);q.fillStyle='#fff';q.font='bold 34px Verdana';q.textAlign='center';q.fillText('CAR GARAGE',128,44);
+  const sign=new THREE.Mesh(new THREE.PlaneGeometry(8,2),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c)}));sign.position.set(0,6.7,-3);sign.rotation.y=Math.PI;b.add(sign);
+  const pad=new THREE.Group();block(pad,gold,6,.08,5,0,0,0);block(pad,dk,5,.1,4,0,0,0);block(pad,gold,.8,.8,.8,0,4,0);
+  shed.add(b,pad);shed.userData={b,pad};scene.add(shed)}
+function buildShop(){const d=document.createElement('div');d.innerHTML='<button id="openg" style="display:none;position:fixed;left:50%;bottom:150px;transform:translateX(-50%);z-index:20;padding:14px 22px;border-radius:12px;font-size:16px">Open garage (G)</button><div id="wallet" style="position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:20;background:#1b1d21;color:#ffd54a;padding:6px 14px;border-radius:10px;pointer-events:none"></div><div id="shop" style="display:none;position:fixed;inset:8% 8%;z-index:30;overflow:auto;background:#1b1f26;color:#eef;padding:16px;border-radius:14px;touch-action:pan-y"></div>';
+  document.body.appendChild(d);shedUI={open:d.querySelector('#openg'),wallet:d.querySelector('#wallet'),shop:d.querySelector('#shop')};
+  shedUI.open.onclick=openShop;
+  shedUI.shop.onclick=e=>{const t=e.target.closest('button');if(!t)return;
+    if(t.dataset.x){shedUI.shop.style.display='none';return}
+    const i=+t.dataset.i,c=cars[i];
+    if(locked(i)){if(money<priceOf(c))return;money-=priceOf(c);owned.add(c.name);saveMoney();menuUI();openShop()}
+    else{selCar=i;shedUI.shop.style.display='none';menuUI();resetRun()}};
+  addEventListener('keydown',e=>{if(e.code==='KeyG'&&shedUI.open.style.display!=='none'&&!/INPUT|TEXTAREA/.test(e.target.tagName))openShop()})}
+function openShop(){shedUI.shop.style.display='block';shedUI.shop.innerHTML=`<h2>Car garage: you have $${Math.floor(money)}</h2><button data-x="1">Close</button>`+cars.map((c,i)=>`<p><b>${c.name}</b>, top speed ${Math.round(c.spd*3.6)} km/h <button data-i="${i}" ${locked(i)&&money<priceOf(c)?'disabled':''}>${locked(i)?'Buy for $'+priceOf(c):'Drive'}</button></p>`).join('')}
+function economy(t){if(!shed){buildShed();buildShop()}
+  const play=mode==='play',p=body?body.p:{x:px,z:pz},sp=body?Math.hypot(body.v.x,body.v.z):Math.abs(v),g=garageSpot(p.x),{b,pad}=shed.userData;
+  b.position.set(g.bx,H(g.bx,g.bz),g.bz);b.rotation.y=M.circuit?Math.atan2(g.bx-g.x,g.bz-g.z):0;pad.position.set(g.x,H(g.x,g.z)+.15,g.z);
+  if(play&&prevE&&prevE.body===body){const dt=Math.min(.1,(t-prevE.t)/1000);if(sp>5)money+=10*dt;
+    const hit=prevE.sp-sp;if(hit>4&&t-prevE.crash>800){const pay=Math.round(hit*8);money+=pay;prevE.crash=t;toast('Crash bonus $'+pay)}}
+  prevE={t,sp,body,crash:prevE?prevE.crash:0};if(t-saveAt>3000){saveAt=t;saveMoney()}
+  const at=play&&Math.hypot(p.x-g.x,p.z-g.z)<6&&sp<4;shedUI.open.style.display=at?'block':'none';if(!at)shedUI.shop.style.display='none';
+  shedUI.wallet.textContent='$'+Math.floor(money)}
 
 // ---------- terrain chunks ----------
 const CS=80,SEG=16,R=3,chunks=new Map(),tMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:0});
@@ -297,9 +404,12 @@ function makeChunk(cx,cz){
   g.setAttribute('color',new THREE.BufferAttribute(col,3));g.computeVertexNormals();
   const grp=new THREE.Group();grp.position.set(cx*CS,0,cz*CS);grp.add(new THREE.Mesh(g,tMat));
   const r=rng(((cx*73856093)^(cz*19349663))>>>0);
+  const{solids,animals,taken}=populate(grp,cx,cz);
   for(let i=0;i<12;i++){
     const lx=(r()-.5)*CS,lz=(r()-.5)*CS,wx=lx+cx*CS,wz=lz+cz*CS;
     if(M.circuit?nearT(wx,wz).d<WALL+20:Math.abs(wz-roadZ(wx))<9)continue;
+    if(taken.some(t=>Math.abs(wx-t.x)<t.hw+3&&Math.abs(wz-t.z)<t.hd+3))continue;
+    if(nearGarage(wx,wz,2,2))continue;
     M.decor(grp,r,lx,lz,H(wx,wz));
   }
   const obs=[],kids=grp.children;kids.forEach((o,i)=>{const t=o.geometry,X=o.position.x+cx*CS,Z=o.position.z+cz*CS,k=o.scale.x;
@@ -307,13 +417,14 @@ function makeChunk(cx,cz){
     else if(t===geo.cact)obs.push({kind:'cact',x:X,z:Z,r:.45*k,s:k,base:o.position.y-1.5*k,top:o.position.y+1.5*k,parts:[o,kids[i+1],kids[i+2]]});
     else if(t===geo.rock)obs.push({kind:'rock',x:X,z:Z,y:o.position.y,r:1.05*k,s:k,base:o.position.y,top:o.position.y+k,parts:[o]})});
   for(let i=obs.length-1;i>=0;i--){const o=obs[i];o.key=o.kind+Math.round(o.x*10)+','+Math.round(o.z*10);if(gone.has(o.key)){o.parts.forEach(m=>grp.remove(m));obs.splice(i,1)}}
-  scene.add(grp);return{grp,g,obs};
+  scene.add(grp);return{grp,g,obs,solids,animals};
 }
-function clearChunks(){for(const v of chunks.values()){scene.remove(v.grp);v.g.dispose()}chunks.clear()}
+function clearChunks(){for(const v of chunks.values()){scene.remove(v.grp);v.g.dispose();freeOwn(v.grp)}chunks.clear()}
+function freeOwn(grp){grp.children.forEach(o=>o.userData.own&&o.geometry.dispose())}
 function updateChunks(px,pz){
   const ccx=Math.round(px/CS),ccz=Math.round(pz/CS),keep=new Set();
   for(let i=-R;i<=R;i++)for(let j=-R;j<=R;j++){const k=(ccx+i)+','+(ccz+j);keep.add(k);if(!chunks.has(k))chunks.set(k,makeChunk(ccx+i,ccz+j))}
-  for(const[k,v]of chunks)if(!keep.has(k)){scene.remove(v.grp);v.g.dispose();chunks.delete(k)}
+  for(const[k,v]of chunks)if(!keep.has(k)){scene.remove(v.grp);v.g.dispose();freeOwn(v.grp);chunks.delete(k)}
 }
 
 // ---------- cars ----------
@@ -324,12 +435,16 @@ const cars=[
  {name:'Viper 600',tag:'Motorbike: quick off the line, leans into corners',color:0x7b3fe4,bike:1,L:2.6,W:1,r:.4,hb:.95,cb:-.8,cf:.5,ch:.75,rake:.5,rr:.3,spd:60,acc:30,turn:1.2,cam:7},
  {name:'Comet F1',tag:'Open-wheel F1-style single seater',f1:1,color:0xe8c547,L:5,W:2.15,r:.38,hb:.65,cb:-.9,cf:.5,ch:.4,rake:1.2,rr:1,spoiler:1,spd:70,acc:34,turn:1.35,cam:9},
  {name:'Brute 70',tag:'Heavy muscle car that wins shoving matches',color:0x1f7a4d,L:4.9,W:2.15,r:.39,hb:.95,cb:-1,cf:.7,ch:.55,rake:.8,rr:.6,spoiler:1,spd:60,acc:29,turn:.95,cam:10},
- {name:'Boxer Van',tag:'Big, slow and hard to push around',color:0xe9ecef,L:4.8,W:2.15,r:.4,hb:1.15,cb:-2,cf:1.2,ch:.95,rake:.5,rr:.15,spd:42,acc:19,turn:.95,cam:10.5},
+ {name:'Boxer Van',tag:'Big, slow and hard to push around',color:0xe9ecef,flat:1,L:4.8,W:2.15,r:.4,hb:1.15,cb:-2.35,cf:1.2,ch:.95,rake:.5,rr:.15,spd:42,acc:19,turn:.95,cam:10.5},
  {name:'Sand Flea',tag:'Short buggy with big wheels for rough ground',color:0x16a3b8,L:3.4,W:1.9,r:.48,hb:1,cb:-.8,cf:.4,ch:.55,rake:.6,rr:.4,spd:50,acc:28,turn:1.25,rough:.95,cam:8},
  {name:'GT3 Racer',tag:'Track-tuned coupe with a big wing',color:0x1463d6,L:4.5,W:2.15,r:.37,hb:.78,cb:-1.1,cf:.8,ch:.48,rake:1.2,rr:.9,spoiler:1,spd:72,acc:36,turn:1.35,cam:9},
  {name:'LM Prototype',tag:'Long, low endurance racer with huge top speed',color:0xf2f2f2,L:5,W:2.2,r:.36,hb:.68,cb:-.9,cf:.9,ch:.45,rake:1.7,rr:1.5,spoiler:1,spd:84,acc:38,turn:1.3,cam:9.5},
  {name:'Stock Car',tag:'Heavy oval racer that likes contact',color:0xc2189b,L:4.9,W:2.15,r:.38,hb:.9,cb:-1.2,cf:.7,ch:.55,rake:1,rr:.8,spoiler:1,spd:76,acc:32,turn:1.05,cam:9.5},
- {name:'Vipur',tag:'Red coupe-SUV with a sweeping roofline',color:0xa80f1c,clad:1,L:4.5,W:2.15,r:.47,hb:1.12,cb:-1.75,cf:.8,ch:.6,rake:1.1,rr:1.9,spd:66,acc:31,turn:1.15,rough:.85,cam:9.5}
+ {name:'Vipur',tag:'Red coupe-SUV with a sweeping roofline',color:0xa80f1c,clad:1,L:4.5,W:2.15,r:.47,hb:1.12,cb:-1.75,cf:.8,ch:.6,rake:1.1,rr:1.9,spd:66,acc:31,turn:1.15,rough:.85,cam:9.5},
+ {name:'Cargo Cub',tag:'Compact van with a short nose and a tall, boxy back',color:0x2457a6,flat:1,L:4.5,W:2.1,r:.39,hb:1.07,cb:-2.2,cf:1,ch:.82,rake:.85,rr:.15,spd:52,acc:23,turn:1.05,cam:10},
+ {name:'Streamliner 6',tag:'Blue electric fastback with a long sloping tail',color:0x1f3a93,flat:1,L:4.5,W:2.1,r:.39,hb:.92,cb:-2.1,cf:1,ch:.58,rake:1.6,rr:2.7,spd:68,acc:38,turn:1.15,cam:9.5},
+ {name:'Breeze Roadster',tag:'Small, light sports car that loves bends',color:0xf08a24,L:3.9,W:1.95,r:.35,hb:.76,cb:-.7,cf:.5,ch:.34,rake:1,rr:.7,spd:56,acc:30,turn:1.4,cam:8.5},
+ {name:'Trail Boss',tag:'Boxy off-roader that shrugs off rough ground',color:0x5c6b3c,L:4.4,W:2.15,r:.52,hb:1.22,cb:-1.9,cf:.8,ch:.72,rake:.35,rr:.15,spd:46,acc:24,turn:1,rough:.97,cam:10}
 ];
 function prof(pts,w,bev,grow=0){
   const s=new THREE.Shape();pts.forEach((p,i)=>i?s.lineTo(p[0],p[1]):s.moveTo(p[0],p[1]));
@@ -483,7 +598,7 @@ function buildCar(s){
   const add=(ge,m,x,y,z)=>{const o=new THREE.Mesh(tessellate(ge,.28),m);o.position.set(x,y,z);g.add(o);return o};
   const parts=[],part=(o,hp,glass)=>(parts.push({m:o,hp,glass}),o);
   for(const m of[paint,dark,glass,chrome,lamp,tail])m.vertexColors=true;paint.side=THREE.DoubleSide;
-  add(prof([[-L/2,y0],[L/2,y0],[L/2,hb-.2],[L/2-.6,hb],[s.cf,hb],[s.cf,hb-.45],[s.cb,hb-.45],[s.cb,hb],[-L/2+.2,hb],[-L/2,hb-.15]],BW-.32,.16,.06),paint,0,0,0);
+  add(prof([[-L/2,y0],[L/2,y0],[L/2,hb-.2],[L/2-.6,hb],[s.cf,hb],[s.cf,hb-.45],[s.cb,hb-.45],[s.cb,hb],...(s.flat?[[-L/2,hb]]:[[-L/2+.2,hb],[-L/2,hb-.15]])],BW-.32,.16,.06),paint,0,0,0);
   add(bx(BW-.1,.2,L-.4),dark,0,y0,0);
   const topF=s.cf-s.ch*s.rake,topB=s.cb+s.ch*s.rr,roofZ=(topF+topB)/2;
   const pane=pts=>{const c=pts.reduce((m,p)=>[m[0]+p[0]/4,m[1]+p[1]/4,m[2]+p[2]/4],[0,0,0]),ge=new THREE.PlaneGeometry(1,1);
@@ -525,7 +640,7 @@ function buildCar(s){
   }
   add(bx(BW*.5,.18,.06),dark,0,hb-.33,L/2+.05);
   part(add(rbox(BW+.02,.22,.2,.1),dark,0,y0+.12,L/2-.02),1);part(add(rbox(BW+.02,.22,.2,.1),dark,0,y0+.12,-L/2+.02),1);
-  part(add(bx(.5,.14,.03),mat(0xf2f2f2,{vertexColors:true}),0,y0+.4,-L/2-.1),.4);
+  part(add(bx(.5,.14,.03),mat(0xf2f2f2,{vertexColors:true}),0,y0+.4,-L/2-.085),.4);
   if(s.spoiler){for(const x of[-1,1])add(bx(.06,.24,.14),dark,x*.6,hb+.14,-L/2+.3);part(add(rbox(BW*.92,.07,.34,.035),paint,0,hb+.27,-L/2+.3),.9);
     for(const x of[-.5,.5]){const e=add(new THREE.CylinderGeometry(.07,.07,.2,10),chrome,x,y0+.15,-L/2-.12);e.rotation.x=Math.PI/2}}
   if(s.bed){const bz=-L/2+(s.cb+L/2)/2+.05,bl=s.cb+L/2-.1;
@@ -603,12 +718,12 @@ function setMode(m){mode=m;document.body.classList.toggle('play',m==='play');
   view()}
 function menuUI(){
   const pct=(a,b)=>Math.min(100,Math.round(a/b*100));
-  document.getElementById('cars').innerHTML=allCars.map((c,i)=>`<button class="tile ${i==selCar?'on':''}" data-c="${i}"><b><span class="sw" style="background:#${c.color.toString(16).padStart(6,'0')}"></span>${c.name}</b><small>${c.tag}</small><div class="st">Speed<span class="bar"><i style="width:${pct(c.spd,110)}%"></i></span>Accel<span class="bar"><i style="width:${pct(c.acc,55)}%"></i></span>Grip<span class="bar"><i style="width:${pct(c.turn,1.8)}%"></i></span></div></button>`).join('');
+  document.getElementById('cars').innerHTML=allCars.map((c,i)=>`<button class="tile ${i==selCar?'on':''}" data-c="${i}"><b><span class="sw" style="background:#${c.color.toString(16).padStart(6,'0')}"></span>${c.name}</b><small>${locked(i)?'Locked: $'+priceOf(c)+' at a car garage':c.tag}</small><div class="st">Speed<span class="bar"><i style="width:${pct(c.spd,110)}%"></i></span>Accel<span class="bar"><i style="width:${pct(c.acc,55)}%"></i></span>Grip<span class="bar"><i style="width:${pct(c.turn,1.8)}%"></i></span></div></button>`).join('');
   document.getElementById('maps').innerHTML=maps.map((m,i)=>`<button class="tile ${i==selMap?'on':''}" data-m="${i}"><b><span class="sw" style="background:${m.sw}"></span>${m.name}</b><small>${m.desc}</small></button>`).join('');
 }
 document.getElementById('menu').addEventListener('click',e=>{
   const t=e.target.closest('.tile');if(!t)return;
-  if(t.dataset.c!==undefined){selCar=+t.dataset.c;applyCar()}else{if(room&&!isHost)return;selMap=+t.dataset.m;gone.clear();applyMap();if(isHost){for(const c of conns.values())c.send({t:'map',map:selMap})}}
+  if(t.dataset.c!==undefined){if(locked(+t.dataset.c)){toast('Buy this one at a car garage on any map');return}selCar=+t.dataset.c;applyCar()}else{if(room&&!isHost)return;selMap=+t.dataset.m;gone.clear();applyMap();if(isHost){for(const c of conns.values())c.send({t:'map',map:selMap})}}
   menuUI();
 });
 document.getElementById('go').onclick=()=>setMode('play');
@@ -887,7 +1002,7 @@ function substep(dt,inp){const b=body,s=spec;b.time+=dt;
     if(hit>4&&b.cool[i]<=0){b.cool[i]=.25;impact(at,N,hit+sp*.35)}
     if(sp>6&&Math.random()<dt*25){if(onRoad){spray(at,b.v,3,0xffd166,.05,3,.35,G);dmg=Math.min(1,dmg+.0015*tough)}else puff(at,M===maps[2]?0xffffff:0xc2a878,.3,.8,1)}});
   if(dn)b.p.addScaledVector(dn,Math.min(deep,.25)*.6);
-  if(M.circuit)hitWalls();if(crash)hitObstacles();if(online())hitPlayers()}
+  if(M.circuit)hitWalls();hitSolids();if(crash)hitObstacles();if(online())hitPlayers()}
 
 // how far a bike should tip into a corner, given its speed and turn rate
 const leanFor=(vf,yawRate)=>clamp(-Math.atan(vf*yawRate/G),-.75,.75),rollQ=a=>new THREE.Quaternion().setFromAxisAngle(V(0,0,1),a);
@@ -923,12 +1038,12 @@ function resetRun(){signal=0;dmg=0;shake=0;slow=0;slowCd=0;body=null;lastVel=nul
 const bases=[cars[0],cars[1],cars[2],
  {L:4.7,W:2,r:.37,hb:.9,cb:-1.1,cf:.9,ch:.6,rake:.9,rr:.8,cam:9.5},
  {L:4.5,W:2.1,r:.44,hb:1.1,cb:-1.85,cf:.8,ch:.7,rake:.7,rr:.2,rough:.85,cam:10},
- {L:4.8,W:2.1,r:.4,hb:1.05,cb:-2,cf:1.4,ch:.95,rake:.6,rr:.1,cam:10.5},
+ {flat:1,L:4.8,W:2.1,r:.4,hb:1.05,cb:-2.35,cf:1.4,ch:.95,rake:.6,rr:.1,cam:10.5},
  {L:4.9,W:2.1,r:.4,hb:.9,cb:-1.2,cf:.35,ch:.5,rake:.9,rr:.9,cam:9.5},
  {L:4.4,W:2.15,r:.34,hb:.75,cb:-.8,cf:.9,ch:.45,rake:1.6,rr:1.4,cam:9},
  {L:4.6,W:2.3,r:.55,hb:1.3,cb:-.3,cf:1,ch:.65,rake:.7,rr:.3,bed:1,rough:.95,cam:11},
- cars[3],cars[4],cars[8],cars[9],cars[10]],
- bnames=['Coupe','Hatchback','Pickup','Sedan','SUV','Van','Muscle car','Supercar','Monster truck','Motorbike','F1 car','GT3 racer','Le Mans prototype','Stock car'];
+ cars[3],cars[4],cars[8],cars[9],cars[10],cars[11],cars[12],cars[13],cars[14],cars[15]],
+ bnames=['Coupe','Hatchback','Pickup','Sedan','SUV','Van','Muscle car','Supercar','Monster truck','Motorbike','F1 car','GT3 racer','Le Mans prototype','Stock car','Vipur','Compact van','Electric saloon','Roadster','Off-roader'];
 const hex=n=>'#'+n.toString(16).padStart(6,'0'),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),num=(v,a,b,d)=>{v=+v;return isFinite(v)?clamp(v,a,b):d};
 function cleanMod(d){const b=bases[Math.round(num(d.b,0,bases.length-1,0))];
   return Object.assign({},b,{name:String(d.n||'Mod').slice(0,24),tag:'Community mod',color:Math.round(num(d.c,0,0xffffff,0xcc3333)),L:b.L+num(d.l,-.6,.6,0),r:num(d.r,.3,Math.min(.55,Math.max(b.r,b.hb*.5+.02)),b.r),spd:num(d.s,35,110,b.spd),acc:num(d.a,15,55,b.acc),turn:num(d.g,.8,1.8,b.turn),spoiler:d.sp?1:0})}
