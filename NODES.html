@@ -24,7 +24,7 @@ canvas{display:block}
 #go{width:100%;margin-top:10px;padding:13px;border:0;border-radius:10px;background:var(--acc);color:#fff;font:inherit;font-size:16px;font-weight:bold;cursor:pointer}
 #hud{position:fixed;left:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));color:var(--hud);background:var(--hudbg);padding:10px 16px;border-radius:12px;pointer-events:none}
 #spd{font-size:34px;font-weight:bold}
-#top{position:fixed;top:calc(12px + env(safe-area-inset-top,0px));right:12px;display:flex;gap:8px;align-items:center}
+#top{position:fixed;top:calc(12px + env(safe-area-inset-top,0px));right:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end;max-width:calc(100% - 24px)}
 #top div,#top button{color:var(--hud);background:var(--hudbg);padding:8px 14px;border-radius:10px;font-size:13px;border:0;font-family:inherit}
 #top button{cursor:pointer}
 .b{position:fixed;width:64px;height:64px;border-radius:50%;background:var(--hudbg);color:#fff;font-size:24px;display:none;align-items:center;justify-content:center;border:2px solid rgba(255,255,255,.5)}
@@ -68,7 +68,7 @@ body.touch #hint{display:none}
   <button id="go">Start driving</button>
 </div>
 <div id="mods"></div><div id="toast"></div>
-<div id="top"><div id="hint">WASD / arrows, Space brakes, drag to look</div><button id="fb">Flip (F)</button><button id="rb">Reset (R)</button><button id="sb">Sound on</button><button id="mb">Menu</button></div>
+<div id="top"><div id="hint">WASD / arrows, Space brakes, drag to look</div><button id="il" aria-label="Left indicator">◀ Q</button><button id="ir" aria-label="Right indicator">E ▶</button><button id="hz">Hazards (X)</button><button id="vb">View (C)</button><button id="fb">Flip (F)</button><button id="rb">Reset (R)</button><button id="sb">Sound on</button><button id="mb">Menu</button></div>
 <div id="hud"><span id="spd">0</span> km/h<span id="dm"></span></div>
 <div class="b" id="bl" style="left:16px;bottom:calc(90px + env(safe-area-inset-bottom,0px))">◀</div>
 <div class="b" id="br" style="left:90px;bottom:calc(90px + env(safe-area-inset-bottom,0px))">▶</div>
@@ -225,6 +225,76 @@ function prof(pts,w,bev,grow=0){
   const g=new THREE.ExtrudeGeometry(s,{depth:w,bevelEnabled:!!bev,bevelSize:bev||0,bevelThickness:bev||0,bevelOffset:grow-(bev||0),bevelSegments:5});
   g.translate(0,0,-w/2);g.rotateY(-Math.PI/2);return g;
 }
+// ---------- people ----------
+// points: 0 hips,1 chest,2 head,3/4 elbow+hand,5/6 elbow+hand,7/8 knee+foot,9/10 knee+foot,11/12 shoulders,13/14 hips
+const BONES=[[0,1,.15,0],[11,12,.09,0],[13,14,.1,0],[1,2,.07,0],[11,3,.07,0],[3,4,.055,0],[12,5,.07,0],[5,6,.055,0],[13,7,.095,0],[7,8,.075,1],[14,9,.095,0],[9,10,.075,1]];
+const STICKS=[[0,1],[1,2],[0,2,.8],[1,11],[1,12],[11,12],[0,11],[0,12],[0,13],[0,14],[13,14],[1,13],[1,14],[11,3],[3,4],[12,5],[5,6],[13,7],[7,8],[14,9],[9,10]];
+function makePerson(suit,head,helmet){
+  const g=new THREE.Group(),m=[mat(suit,{roughness:.8}),mat(0x17181a)],skin=mat(0xd9a07a,{roughness:.7});
+  const cyl=new THREE.CylinderGeometry(1,1,1,8),ball=new THREE.SphereGeometry(1,12,9);
+  const put1=(ge,ma,p)=>{const o=new THREE.Mesh(ge,ma);(p||g).add(o);return o};
+  const bones=BONES.map(([a,b,r,k])=>{const o=put1(cyl,m[k]),e=put1(ball,m[k]),f=put1(ball,m[k]);e.scale.setScalar(r);f.scale.setScalar(r*(k?1.25:1));return{a,b,r,o,e,f}});
+  const hands=[4,6].map(i=>{const o=put1(ball,helmet?m[1]:skin);o.scale.setScalar(.065);return{i,o}});
+  const hd=new THREE.Group();g.add(hd);
+  const skull=put1(ball,helmet?shiny(mat(head,{metalness:.3,roughness:.2}),.8):skin,hd);skull.scale.setScalar(helmet?.19:.15);
+  if(helmet){const v=put1(new THREE.BoxGeometry(.27,.09,.08),shiny(mat(0x10151c,{metalness:.9,roughness:.05}),1.3),hd);v.position.set(0,.01,.16)}
+  else{const h=put1(ball,mat(head,{roughness:.9}),hd);h.scale.set(.16,.09,.16);h.position.y=.08;for(const x of[-.05,.05]){const e=put1(ball,m[1],hd);e.scale.setScalar(.018);e.position.set(x,.01,.14)}}
+  return{g,bones,hands,hd,pts:Array.from({length:15},()=>new THREE.Vector3()),prev:null,len:null,acc:0}}
+const UP=new THREE.Vector3(0,1,0);
+function drawPerson(p,yaw=0){const P=p.pts,d=new THREE.Vector3();
+  for(const b of p.bones){const A=P[b.a],B=P[b.b];d.subVectors(B,A);const l=d.length()||.001;b.o.position.copy(A).addScaledVector(d,.5);b.o.scale.set(b.r,l,b.r);b.o.quaternion.setFromUnitVectors(UP,d.divideScalar(l));b.e.position.copy(A);b.f.position.copy(B)}
+  for(const h of p.hands)h.o.position.copy(P[h.i]);
+  const u=P[2].clone().sub(P[1]).normalize(),r=P[12].clone().sub(P[11]).normalize(),f=r.clone().cross(u).normalize();r.crossVectors(u,f);
+  p.hd.position.copy(P[2]);p.hd.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(r,u,f));p.hd.rotateY(yaw)}
+// animated seated pose, in the vehicle's own coordinates
+function posePerson(c,s,sp,steer,t){const p=c.rider,P=p.pts,set=(i,x,y,z)=>P[i].set(x,y,z),breathe=Math.sin(t*2.2)*.012,fast=clamp(Math.abs(sp)/40,0,1),bob=Math.sin(t*17)*.012*fast;
+  if(s.bike){const hb=s.hb,tk=fast,ln=steer*.09,stop=Math.abs(sp)<1.5,hz=s.L*.31*.62;
+    set(0,ln*.4,hb+.06+bob,-.4);set(1,ln,hb+.52-tk*.13+breathe+bob,-.1+tk*.15);set(2,ln*1.5,hb+.8-tk*.18+breathe+bob,.03+tk*.2);
+    for(const[k,x]of[[0,-1],[1,1]]){const a=3+k*2,l=7+k*2;set(11+k,x*.21+ln,P[1].y,P[1].z);set(13+k,x*.13+ln*.4,P[0].y,-.4);
+      set(a,x*(.34+tk*.02)+ln*.5,hb+.27-tk*.04,.17+tk*.06);set(a+1,x*.3,hb+.22,hz-steer*x*.08);
+      const down=stop&&k===1;set(l,x*(down?.34:.27)+ln*(ln*x>0?2:0),down?hb-.25:hb-.05,down?0:.12);set(l+1,x*(down?.5:.27),down?.08:s.r,down?.05:-.04)}}
+  else{const x0=-s.W*.22,hz=(s.cb+s.cf)/2+.05,hy=s.hb+Math.min(.36,s.ch-.15),sw=-steer*.06*fast;
+    set(0,x0,s.hb-.3,hz-.1);set(1,x0+sw*.5,s.hb+.08+breathe+bob,hz-.04);set(2,x0+sw,hy+breathe+bob,hz);
+    for(const[k,x]of[[0,-1],[1,1]]){const a=3+k*2,l=7+k*2,an=steer*1.4,hx=x*.17*Math.cos(an),hh=x*.17*Math.sin(an);
+      set(11+k,x0+x*.2+sw*.5,P[1].y,P[1].z);set(13+k,x0+x*.12,P[0].y,hz-.1);
+      set(a+1,x0+hx,s.hb+.07+hh,hz+.4);set(a,x0+x*.3,s.hb-.08+hh*.4,hz+.17);
+      set(l,x0+x*.15,s.hb-.25,hz+.3);set(l+1,x0+x*.15,s.r,hz+.65)}}
+  drawPerson(p,steer*.5)}
+// knocked off: the skeleton becomes a floppy ragdoll in world space
+function eject(c,vel){if(!c||!c.rider||c.off)return;c.off=true;const p=c.rider;c.g.updateMatrixWorld(true);
+  p.len=STICKS.map(([a,b,k])=>p.pts[a].distanceTo(p.pts[b])*(k||1));
+  for(const v of p.pts)v.applyMatrix4(c.g.matrixWorld);
+  c.g.remove(p.g);scene.add(p.g);
+  const kick=vel.clone().multiplyScalar(.9);kick.y+=6;
+  p.prev=p.pts.map((v,i)=>v.clone().addScaledVector(kick.clone().add(new THREE.Vector3(rnd(1.5),i<3?2:rnd(1.5),rnd(1.5))),-1/120))}
+function stepDoll(c,dt){const p=c.rider;if(!c.off)return;p.acc=Math.min(p.acc+dt,.1);const d=new THREE.Vector3(),h=1/120;
+  while(p.acc>=h){p.acc-=h;
+    p.pts.forEach((v,i)=>{const o=p.prev[i];d.subVectors(v,o).multiplyScalar(.995);o.copy(v);v.add(d);v.y-=G*h*h});
+    for(let n=0;n<5;n++){STICKS.forEach(([a,b,k],j)=>{const A=p.pts[a],B=p.pts[b];d.subVectors(B,A);const l=d.length()||.001,e=(l-p.len[j])/l;if(k&&e>0)return;d.multiplyScalar(e*.5);A.add(d);B.sub(d)});
+      p.pts.forEach((v,i)=>{const y=H(v.x,v.z)+.1;if(v.y<y){v.y=y;const o=p.prev[i];o.x+=(v.x-o.x)*.12;o.z+=(v.z-o.z)*.12}})}}
+  drawPerson(p)}
+function dropPerson(c){if(c&&c.rider&&c.rider.g.parent)c.rider.g.parent.remove(c.rider.g)}
+// amber indicator lamps at the four corners
+function addBlinkers(g,s){const grp=new THREE.Group(),side={'1':[],'-1':[]};g.add(grp);
+  for(const x of[-1,1]){const m=mat(0xb86a00,{emissive:0xff9500,emissiveIntensity:0});side[x]=m;
+    for(const f of[-1,1]){const o=new THREE.Mesh(new THREE.BoxGeometry(s.bike?.11:.2,.11,.1),m);
+      s.bike?o.position.set(x*.34,s.hb-.06,f>0?s.L*.24:-s.L*.31-.25):o.position.set(x*((s.W-.4)/2-.02),s.hb-.17,f*(s.L/2+.07));grp.add(o)}}
+  return side}
+// s: 1 left, -1 right, 2 hazards, 0 off
+function blink(c,sig,t){const on=Math.floor(t*3)%2===0;for(const x of[1,-1])c.lamps[x].emissiveIntensity=on&&(sig===x||sig===2)?3:0}
+let signal=0,turned=false,fp=false;
+function setSignal(x){signal=signal===x?0:x;turned=false}
+function toggleView(){fp=!fp;look.yaw=look.pitch=0}
+function firstPerson(){const p=car.rider,q=car.g.quaternion,head=p.pts[2].clone(),f=new THREE.Vector3(0,0,1).applyQuaternion(q);
+  if(!car.off){car.g.updateMatrixWorld(true);head.applyMatrix4(car.g.matrixWorld)}
+  const yaw=Math.atan2(f.x,f.z)+look.yaw,pit=(car.off?0:Math.asin(clamp(f.y,-1,1)))-look.pitch-.07;
+  const dir=new THREE.Vector3(Math.sin(yaw)*Math.cos(pit),Math.sin(pit),Math.cos(yaw)*Math.cos(pit));
+  cam.position.copy(head).addScaledVector(dir,.14);cam.position.y=Math.max(cam.position.y+.05,H(head.x,head.z)+.25);
+  cam.up.set(0,1,0);if(!car.off)cam.up.lerp(new THREE.Vector3(0,1,0).applyQuaternion(q),.5).normalize();
+  cam.lookAt(cam.position.clone().add(dir));cam.up.set(0,1,0)}
+// hides your own head in first person, and sets the near plane to suit the view
+function viewSetup(){const on=fp&&mode==='play';car.rider.hd.visible=!on;cam.near=on?.1:.5}
+
 function buildBike(s){
   const g=new THREE.Group(),r=s.r,z=s.L*.31,hb=s.hb;
   const paint=shiny(new THREE.MeshPhysicalMaterial({color:s.color,metalness:.25,roughness:.5,clearcoat:.6,clearcoatRoughness:.08}),.4),dark=wear(mat(0x1b1d21,{metalness:0}),'grain'),chrome=shiny(mat(0xd5dae1,{metalness:1,roughness:.18}),1.2);
@@ -249,19 +319,7 @@ function buildBike(s){
   part(add(rbox(.18,.09,.07,.03),tail,0,hb-.04,-z-.32),.7);
   part(add(rbox(.26,.05,.34,.025),paint,0,r*2+.06,-z),.8);
   if(s.spoiler)part(add(rbox(.72,.05,.22,.025),paint,0,hb+.17,-z-.2),.8);
-  // rider, kept as one piece so a hard hit throws them off whole
-  const rider=new THREE.Group(),ry=hb+.22,rz=-.25;rider.position.set(0,ry,rz);g.add(rider);
-  const suit=mat(0x252a33,{roughness:.8}),helmet=shiny(mat(s.color,{metalness:.3,roughness:.2}),.8),visor=shiny(mat(0x10151c,{metalness:.9,roughness:.05}),1.3);
-  const limb=(a,b,rad,m)=>tube([a[0],a[1]-ry,a[2]-rz],[b[0],b[1]-ry,b[2]-rz],rad,m,rider);
-  const ball=(x,y,zz,rad,m)=>{const o=new THREE.Mesh(tessellate(new THREE.SphereGeometry(rad,14,10),.2),m);o.position.set(x,y-ry,zz-rz);rider.add(o)};
-  for(const m of[suit,helmet,visor])m.vertexColors=true;
-  limb([0,hb+.04,-.4],[0,hb+.5,-.08],.16,suit);ball(0,hb+.5,-.08,.18,suit);ball(0,hb+.04,-.4,.17,suit);
-  for(const x of[-1,1]){
-    limb([x*.13,hb+.04,-.4],[x*.27,hb-.05,.12],.09,suit);limb([x*.27,hb-.05,.12],[x*.27,r,-.04],.07,suit);ball(x*.27,r,.02,.09,dark);
-    limb([x*.2,hb+.48,-.08],[x*.31,hb+.27,.17],.065,suit);limb([x*.31,hb+.27,.17],[x*.3,hb+.22,z*.62],.055,suit);ball(x*.3,hb+.22,z*.62,.065,dark)}
-  ball(0,hb+.75,.04,.19,helmet);
-  const vs=new THREE.Mesh(tessellate(rbox(.28,.1,.1,.045),.2),visor);vs.position.set(0,hb+.76-ry,.2-rz);rider.add(vs);
-  parts.push({m:rider,hp:1});
+  const rider=makePerson(0x252a33,s.color,true);g.add(rider.g);
   // wheels: the forks and handlebars turn with the front one
   const wheels=[],front=[],sm=shiny(mat(0x3a3f47,{metalness:.9,roughness:.4}),.8),tire=wear(mat(0x17181a,{metalness:0}),'tread');
   for(const wz of[z,-z]){
@@ -276,12 +334,12 @@ function buildBike(s){
       tube([-.38,top+.06,back],[.38,top+.06,back],.028,dark,pv)}
   }
   g.rotation.order='YXZ';
-  return{g,wheels,front,tail,paint,parts};
+  const c={g,wheels,front,tail,paint,parts,rider,off:false,lamps:addBlinkers(g,s)};posePerson(c,s,0,0,0);return c;
 }
 function buildCar(s){
   if(s.bike)return buildBike(s);
   const g=new THREE.Group(),L=s.L,BW=s.W-.4,r=s.r,y0=r*.75,hb=s.hb,hw=BW/2;
-  const paint=shiny(new THREE.MeshPhysicalMaterial({color:s.color,metalness:.25,roughness:.5,clearcoat:.6,clearcoatRoughness:.08}),.4),dark=wear(mat(0x1b1d21,{metalness:0}),'grain'),glass=shiny(mat(0x18242f,{metalness:.9,roughness:.04}),1.3),chrome=shiny(mat(0xd5dae1,{metalness:1,roughness:.18}),1.2);
+  const paint=shiny(new THREE.MeshPhysicalMaterial({color:s.color,metalness:.25,roughness:.5,clearcoat:.6,clearcoatRoughness:.08}),.4),dark=wear(mat(0x1b1d21,{metalness:0}),'grain'),glass=shiny(mat(0x6f93ab,{metalness:.6,roughness:.04,transparent:true,opacity:.32,depthWrite:false}),1.3),chrome=shiny(mat(0xd5dae1,{metalness:1,roughness:.18}),1.2);
   paint.normalMap=TX.flake.normalMap;paint.normalScale.set(.15,.15);paint.roughnessMap=TX.flake.roughnessMap;
   const lamp=mat(0xfff6c8,{emissive:0xfff6c8,emissiveIntensity:1.2}),tail=mat(0xc01818,{emissive:0xff1a1a,emissiveIntensity:.5});
   const bx=(w,h,d)=>new THREE.BoxGeometry(w,h,d);
@@ -332,7 +390,10 @@ function buildCar(s){
     pv.add(sp);pv.position.set(sx*(hw-.02),r,z);g.add(pv);wheels.push(sp);if(z>0)front.push(pv);
   }
   g.rotation.order='YXZ';
-  return{g,wheels,front,tail,paint,parts};
+  const rider=makePerson([0x2f4858,0x6b3f3f,0x3f5b3a][Math.floor(Math.random()*3)],0x3a2616,false);g.add(rider.g);
+  const inside=new THREE.Group(),wheel=new THREE.Mesh(new THREE.TorusGeometry(.17,.025,8,20),dark),dz=(s.cb+s.cf)/2+.45;
+  wheel.position.set(-s.W*.22,hb+.07,dz);const dash=new THREE.Mesh(bx(BW-.3,.07,.22),dark);dash.position.set(0,hb+.01,dz+.16);inside.add(wheel,dash);g.add(inside);
+  const c={g,wheels,front,tail,paint,parts,rider,wheel,off:false,lamps:addBlinkers(g,s)};posePerson(c,s,0,0,0);return c;
 }
 
 // ---------- state ----------
@@ -363,11 +424,11 @@ function readPad(dt){
       if(hit(14))cycle('#cars .tile',selCar,-1);if(hit(15))cycle('#cars .tile',selCar,1);
       if(hit(12))cycle('#maps .tile',selMap,-1);if(hit(13))cycle('#maps .tile',selMap,1);
       if(hit(0)||hit(9))setMode('play')}
-    else{if(hit(9))setMode('menu');else{if(hit(2))resetRun();if(hit(3))flip()}}
+    else{if(hit(9))setMode('menu');else{if(hit(2))resetRun();if(hit(3))flip();if(hit(4))setSignal(1);if(hit(5))setSignal(-1);if(hit(8))toggleView()}}
   }
   pad.was=g.buttons.map(b=>b.value>.5)}
 function applyMap(){body=null;M=maps[selMap];useTextures(selMap);scene.background.setHex(M.sky);scene.fog.color.setHex(M.sky);scene.fog.near=M.fog[0];scene.fog.far=M.fog[1];clearChunks();updateChunks(0,0);paintSky();water.material.color.setHex(M.wc);water.position.y=M.wl;buildRoad(0)}
-function applyCar(){if(car)scene.remove(car.g);spec=allCars[selCar]||cars[0];car=buildCar(spec);scene.add(car.g);
+function applyCar(){if(car){dropPerson(car);scene.remove(car.g)}spec=allCars[selCar]||cars[0];car=buildCar(spec);scene.add(car.g);
   document.documentElement.style.setProperty('--acc','#'+spec.color.toString(16).padStart(6,'0'))}
 function view(){const W=innerWidth,Hh=innerHeight;
   if(mode==='menu'){W>800?cam.setViewOffset(W,Hh,-W*.17,0,W,Hh):cam.setViewOffset(W,Hh,0,Hh*.22,W,Hh)}else cam.clearViewOffset()}
@@ -385,6 +446,7 @@ document.getElementById('menu').addEventListener('click',e=>{
   menuUI();
 });
 document.getElementById('go').onclick=()=>setMode('play');
+for(const[id,f]of[['il',()=>setSignal(1)],['ir',()=>setSignal(-1)],['hz',()=>setSignal(2)],['vb',toggleView]])document.getElementById(id).onclick=e=>{e.target.blur();f()};
 document.getElementById('mb').onclick=()=>setMode('menu');
 document.getElementById('fb').onclick=e=>{e.target.blur();flip()};
 document.getElementById('rb').onclick=e=>{e.target.blur();resetRun()};
@@ -394,6 +456,7 @@ addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'&&(e.target.type==='
   else if(e.code==='Enter'&&mode==='menu')setMode('play');
   if(e.code==='KeyR'&&mode==='play')resetRun();
   if(e.code==='KeyF'&&mode==='play')flip();
+  if(mode==='play'&&!e.repeat){if(e.code==='KeyQ')setSignal(1);if(e.code==='KeyE')setSignal(-1);if(e.code==='KeyX')setSignal(2);if(e.code==='KeyC')toggleView()}
   if(e.code==='Space')e.preventDefault()});
 addEventListener('keyup',e=>keys[e.code]=false);
 if(matchMedia('(pointer:coarse)').matches)document.body.classList.add('touch');
@@ -520,6 +583,7 @@ function impact(world,nWorld,speed){if(speed<5)return;const a=clamp((speed-5)/28
   dmg=Math.min(1,dmg+a*a*.5+a*.08);shake=Math.min(1.6,shake+a*1.4);body.stun=Math.max(body.stun,a*1.2);
   const hit={p:r2(local.toArray()),d:r2(dir.toArray()),a};myHits.push(hit);if(myHits.length>40)myHits.shift();send(Object.assign({t:'hit'},hit));
   const broke=damageCar(car,spec,hit,body.v);
+  if(a>(spec.bike?.3:.5))eject(car,body.v.clone().addScaledVector(nWorld,-speed*.25));
   // big hits throw the car into the air and set it tumbling
   if(a>.35){body.v.y+=a*7;body.w.addScaledVector(V(0,0,1).applyQuaternion(body.q),(local.x>.15?1:local.x<-.15?-1:Math.sign(rnd()))*a*5);body.w.y+=rnd(a*3)}
   const out=nWorld.clone().multiplyScalar(-1);
@@ -599,13 +663,15 @@ function crashDrive(dt,inp){const n=Math.max(1,Math.ceil(dt/(1/240)));for(let i=
   const b=body;const vf=b.v.dot(V(0,0,1).applyQuaternion(b.q));
   if(spec.bike){const want=b.ground>1&&b.stun<=0?leanFor(vf,b.w.dot(V(0,1,0).applyQuaternion(b.q))):0;b.lean+=(want-b.lean)*Math.min(1,dt*7)}
   syncCar();
+  if(spec.bike&&V(0,1,0).applyQuaternion(b.q).y<.3&&b.ground<2&&b.p.y-H(b.p.x,b.p.z)<1)eject(car,b.v);
   for(const w of b.wheels)if(!w.gone&&!w.dup){w.sp.rotation.x+=vf*dt/spec.r;w.pv.rotation.y=(w.front?inp.steer*.45:0)+w.bent;w.sp.rotation.z=w.bent*.8}
   fxT+=dt;if(fxT>.05){fxT=0;const hood=V(rnd(.4),spec.hb+.15-b.cy,spec.L*.33).applyQuaternion(b.q).add(b.p);
     if(dmg>.35&&Math.random()<dmg)puff(hood,dmg>.7?0x2b2b2b:0xb8b8b8,.16+dmg*.25,1.6,2.2);
     if(dmg>.85){puff(hood,Math.random()<.5?0xff7a1a:0xffc02e,.3,.35,2.5);spray(hood,b.v,2,0xffa020,.09,2,.5,-3)}}
   px=b.p.x;pz=b.p.z;v=vf;
   const f=V(0,0,1).applyQuaternion(b.q);if(f.x*f.x+f.z*f.z>.2&&V(0,1,0).applyQuaternion(b.q).y>.5)heading=Math.atan2(f.x,f.z)}
-function flip(){if(!body)return;const f=V(0,0,1).applyQuaternion(body.q),yaw=f.x*f.x+f.z*f.z>.1?Math.atan2(f.x,f.z):heading;body.q.setFromAxisAngle(V(0,1,0),yaw);body.p.y=H(body.p.x,body.p.z)+body.cy+.4;body.v.set(0,0,0);body.w.set(0,0,0);heading=yaw}
+function flip(){if(!body)return;const f=V(0,0,1).applyQuaternion(body.q),yaw=f.x*f.x+f.z*f.z>.1?Math.atan2(f.x,f.z):heading;body.q.setFromAxisAngle(V(0,1,0),yaw);body.p.y=H(body.p.x,body.p.z)+body.cy+.4;body.v.set(0,0,0);body.w.set(0,0,0);heading=yaw;
+  if(car.off){dropPerson(car);const n=makePerson(car.rider.bones[0].o.material.color.getHex(),spec.bike?spec.color:0x3a2616,!!spec.bike);car.rider=n;car.off=false;car.g.add(n.g);posePerson(car,spec,0,0,0)}}
 let camYaw=Math.PI/2;
 function crashCamera(dt){const b=body,hs=Math.hypot(b.v.x,b.v.z),wild=b.stun>0||b.ground<2;
   const want=wild?(hs>8?Math.atan2(b.v.x,b.v.z):camYaw):heading;camYaw+=wrap(want-camYaw)*Math.min(1,dt*(wild?1.5:5));
@@ -613,7 +679,7 @@ function crashCamera(dt){const b=body,hs=Math.hypot(b.v.x,b.v.z),wild=b.stun>0||
   camP.lerp(t,1-Math.pow(.001,dt));camP.y=Math.max(camP.y,H(camP.x,camP.z)+1.5);
   cam.position.set(camP.x+rnd(shake*.35),camP.y+rnd(shake*.35),camP.z+rnd(shake*.35));orbitCam(dt,b.p.x,b.p.y+.6,b.p.z);blendLook(b.p.x,b.p.y+.6,b.p.z,b.p.x+Math.sin(camYaw)*3,b.p.y+.6,b.p.z+Math.cos(camYaw)*3);
   cam.fov=65+hs*.25;cam.updateProjectionMatrix()}
-function resetRun(){dmg=0;shake=0;slow=0;slowCd=0;body=null;myHits=[];clearDebris();clearChunks();applyCar();
+function resetRun(){signal=0;dmg=0;shake=0;slow=0;slowCd=0;body=null;myHits=[];clearDebris();clearChunks();applyCar();
   px=-8*myId;pz=roadZ(px);heading=camYaw=Math.atan2(1,.4*Math.cos(px/150));v=0;camP.set(px-9,H(px,pz)+5,pz);updateChunks(px,pz);if(crash)initBody(px,pz,heading);send({t:'reset'})}
 
 // ---------- garage & mod repo ----------
@@ -650,7 +716,7 @@ async function repoAdd(d){const m=cleanMod(d),mod={n:m.name.trim()||'My Car',c:m
   if(!repoBase){await(await claudeDb()).collection('mods').add(Object.assign(mod,{t:Date.now()}));return}
   const res=await fetch(repoBase+'/mods.json',{method:'POST',body:JSON.stringify(Object.assign(mod,{t:{'.sv':'timestamp'}}))});if(!res.ok)throw new Error(res.status)}
 const modsEl=document.getElementById('mods');let tab='browse',draft={n:'My Car',c:0x8a3ffc,b:0,l:0,r:.36,s:55,a:26,g:1,sp:0},repo=[],repoMsg='',dbh=null;
-function previewDraft(){if(car)scene.remove(car.g);spec=cleanMod(draft);car=buildCar(spec);scene.add(car.g);document.documentElement.style.setProperty('--acc',hex(spec.color))}
+function previewDraft(){if(car){dropPerson(car);scene.remove(car.g)}spec=cleanMod(draft);car=buildCar(spec);scene.add(car.g);document.documentElement.style.setProperty('--acc',hex(spec.color))}
 async function loadRepo(){repoMsg='Loading...';modsUI();
   try{repo=await repoList();repoMsg=repo.length?'':'No mods yet. Upload the first one.'}catch(e){repo=[];repoMsg=e.message==='signin'?'The repo needs a signed-in viewer.':'Could not load the repo. Check your connection.'}
   modsUI()}
@@ -727,13 +793,13 @@ function join(code){code=String(code).toUpperCase().replace(/[^A-Z0-9]/g,'').sli
 
 function send(m){if(!online())return;m.id=myId;if(isHost){for(const c of conns.values())if(c.open)c.send(m)}else if(hostConn.open)hostConn.send(m)}
 function stateMsg(){const m={t:'s',n:myName(),c:selCar<cars.length?{i:selCar}:{d:garage[selCar-cars.length]?.d},away:mode!=='play'||!body};
-  if(!m.away)Object.assign(m,{p:r2(body.p.toArray()),q:r2(body.q.toArray()),v:r2(body.v.toArray()),st:car.front[0]?.rotation.y||0,br:car.tail.emissiveIntensity>1?1:0,dm:dmg,w:body.wheels.reduce((a,w)=>a|(w.gone?1<<w.i:0),0),ln:body.lean});return m}
+  if(!m.away)Object.assign(m,{p:r2(body.p.toArray()),q:r2(body.q.toArray()),v:r2(body.v.toArray()),st:car.front[0]?.rotation.y||0,br:car.tail.emissiveIntensity>1?1:0,dm:dmg,w:body.wheels.reduce((a,w)=>a|(w.gone?1<<w.i:0),0),ln:body.lean,rd:car.off?1:0,bl:signal});return m}
 // keeps the connection alive while the tab is hidden and drops players who vanished
 function startBeat(){clearInterval(netTimer);netTimer=setInterval(()=>{if(isHost){for(const[id,c]of conns)if(Date.now()-c.seen>20000)drop(id)}else if(Date.now()-heard>20000){leave('Lost the connection to the host.');return}if(document.hidden)send(stateMsg())},1000)}
 addEventListener('pagehide',()=>{if(online())send({t:isHost?'end':'bye'})});
 
 function player(id){let o=others.get(id);if(!o){o={id,name:'Player',car:null,key:'',spec:cars[0],log:[],p:V(0,-999,0),q:new THREE.Quaternion(),sq:new THREE.Quaternion(),ln:0,v:V(0,0,0),at:0,away:true,st:0,br:0,w:0,dm:0,cool:0,smoke:0,tag:null,fresh:true};others.set(id,o);mpUI()}return o}
-function removeCar(o){if(o.car)scene.remove(o.car.g);if(o.tag){scene.remove(o.tag);o.tag.material.map.dispose();o.tag.material.dispose()}o.car=o.tag=null}
+function removeCar(o){if(o.car){dropPerson(o.car);scene.remove(o.car.g)}if(o.tag){scene.remove(o.tag);o.tag.material.map.dispose();o.tag.material.dispose()}o.car=o.tag=null}
 function dropPlayer(id){const o=others.get(id);if(!o)return;removeCar(o);others.delete(id);if(room)toast(o.name+' left');mpUI()}
 function nameTag(text){const c=document.createElement('canvas');c.width=256;c.height=64;const x=c.getContext('2d');x.font='bold 30px Verdana';x.textAlign='center';x.textBaseline='middle';const w=Math.min(250,x.measureText(text).width+28);x.fillStyle='rgba(20,28,40,.65)';x.fillRect(128-w/2,10,w,44);x.fillStyle='#fff';x.fillText(text,128,33,236);
   const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false,transparent:true}));s.scale.set(5,1.25,1);return s}
@@ -753,7 +819,8 @@ function onMsg(m){const id=num(m.id,0,1e6,0);if(m.t==='left'){dropPlayer(m.id);r
   if(name!==o.name){o.name=name;if(first)toast(name+' joined');if(o.car)o.key='';mpUI()}
   if(key!==o.key){o.key=key;o.spec=c.d&&typeof c.d==='object'?cleanMod(c.d):cars[Math.round(num(c.i,0,cars.length-1,0))];rebuild(o)}
   const p=arr(m.p,3,1e7),q=arr(m.q,4,1),v=arr(m.v,3,200);o.away=!!m.away||!p||!q||!v;if(o.away){o.fresh=true;return}
-  o.p.fromArray(p);o.q.fromArray(q).normalize();o.v.fromArray(v);o.at=performance.now();o.st=num(m.st,-1,1,0);o.br=m.br?1:0;o.w=num(m.w,0,15,0)|0;o.dm=num(m.dm,0,1,0);o.ln=num(m.ln,-1,1,0)}
+  o.p.fromArray(p);o.q.fromArray(q).normalize();o.v.fromArray(v);o.at=performance.now();o.st=num(m.st,-1,1,0);o.br=m.br?1:0;o.w=num(m.w,0,15,0)|0;o.dm=num(m.dm,0,1,0);o.ln=num(m.ln,-1,1,0);o.bl=num(m.bl,-1,2,0)|0;
+  if(o.car){if(m.rd&&!o.car.off)eject(o.car,o.v);else if(!m.rd&&o.car.off){rebuild(o);o.car.g.position.copy(o.p)}}}
 
 function netStep(dt){if(!online())return;sendT+=dt;if(sendT>=.05){sendT=0;send(stateMsg())}
   const now=performance.now();
@@ -765,6 +832,7 @@ function netStep(dt){if(!online())return;sendT+=dt;if(sendT>=.05){sendT=0;send(s
     const vf=o.v.dot(V(0,0,1).applyQuaternion(g.quaternion));
     o.car.wheels.forEach((sp,i)=>{const pv=sp.parent;if(!pv)return;if(o.w&(1<<i)){if(pv.parent===g){const vel=o.v.clone();vel.y+=5;detach(pv,vel,o.spec.r*.8,10)}return}sp.rotation.x+=vf*dt/o.spec.r;if(pv.position.z>0)pv.rotation.y=o.st});
     o.car.tail.emissiveIntensity=o.br?2.5:.5;
+    if(o.car.off)stepDoll(o.car,dt);else posePerson(o.car,o.spec,vf,clamp(o.st/.45,-1,1),now/1000);blink(o.car,o.bl||0,now/1000);
     o.smoke+=dt;if(o.smoke>.1&&o.dm>.5){o.smoke=0;const h=V(0,o.spec.hb+.15,o.spec.L*.33).applyQuaternion(g.quaternion).add(g.position);puff(h,o.dm>.7?0x2b2b2b:0xb8b8b8,.16+o.dm*.25,1.6,2.2);if(o.dm>.85)puff(h,0xff7a1a,.3,.35,2.5)}}}
 
 // car against car
@@ -797,18 +865,21 @@ function loop(now){
     car.front.forEach(f=>f.rotation.y=0);
     const a=orbit-look.yaw;cam.position.set(Math.cos(a)*(spec.cam-1),y+3.2+look.pitch*5,Math.sin(a)*(spec.cam-1));
     cam.lookAt(0,y+.8,0);cam.fov=50;cam.updateProjectionMatrix();
-    env(now);ren.render(scene,cam);return;
+    viewSetup();posePerson(car,spec,0,Math.sin(now/900)*.25,now/1000);blink(car,0,0);cam.updateProjectionMatrix();env(now);ren.render(scene,cam);return;
   }
+  const t=now/1000;
   const gas=(keys.KeyW||keys.ArrowUp||touch.g)?1:pad.gas,back=(keys.KeyS||keys.ArrowDown||touch.b)?1:pad.back,brake=(keys.Space||touch.k)?1:pad.brake;
   const steer=clamp(((keys.KeyA||keys.ArrowLeft||touch.l)?1:0)-((keys.KeyD||keys.ArrowRight||touch.r)?1:0)+pad.steer,-1,1);
+  if(signal===1||signal===-1){if(steer*signal>.5)turned=true;else if(turned&&Math.abs(steer)<.1)signal=0}
+  blink(car,signal,t);viewSetup();
   if(crash&&body){
     slowCd-=dt;slow-=dt;const sdt=slow>0?dt*.35:dt;
-    crashDrive(sdt,{gas,back,brake,steer});bits.step(sdt);puffs.step(sdt);stepDebris(sdt);
+    crashDrive(sdt,car.off?{gas:0,back:0,brake:0,steer:0}:{gas,back,brake,steer});if(car.off)stepDoll(car,sdt);else posePerson(car,spec,v,steer,t);if(car.wheel)car.wheel.rotation.z=-steer*1.4;bits.step(sdt);puffs.step(sdt);stepDebris(sdt);
     car.tail.emissiveIntensity=(brake||(back&&v>0))?2.5:.5;
-    updateChunks(px,pz);shake*=Math.pow(.03,dt);crashCamera(dt);
+    updateChunks(px,pz);shake*=Math.pow(.03,dt);crashCamera(dt);if(fp)firstPerson();cam.updateProjectionMatrix();
     spdEl.textContent=Math.round(body.v.length()*3.6);
     const flipped=V(0,1,0).applyQuaternion(body.q).y<.35&&body.v.length()<3;
-    document.getElementById('dm').textContent='   Damage '+Math.round(dmg*100)+'%'+(dmg>=1?'  WRECKED, reset to repair':flipped?'  Flip to get back up':'');
+    document.getElementById('dm').textContent='   Damage '+Math.round(dmg*100)+'%'+(dmg>=1?'  WRECKED, reset to repair':car.off?'  Thrown out! Flip (F) to get back on':flipped?'  Flip to get back up':'');
     env(now);ren.render(scene,cam);return;
   }
   if(gas)v+=(v<0?40:spec.acc*(1-dmg*.5))*gas*dt;
@@ -829,11 +900,13 @@ function loop(now){
   car.wheels.forEach(w=>w.rotation.x+=v*dt/spec.r);
   car.front.forEach(f=>f.rotation.y=steer*.45);
   car.tail.emissiveIntensity=(brake||(back&&v>0))?2.5:.5;
+  posePerson(car,spec,v,steer,t);if(car.wheel)car.wheel.rotation.z=-steer*1.4;
   updateChunks(px,pz);
   const d=spec.cam+v*.04,target=new THREE.Vector3(px-f2x*d,y+4.2+v*.015,pz-f2z*d);
   camP.lerp(target,1-Math.pow(.001,dt));camP.y=Math.max(camP.y,H(camP.x,camP.z)+1.5);
   shake*=Math.pow(.02,dt);cam.position.set(camP.x+(Math.random()-.5)*shake,camP.y+(Math.random()-.5)*shake,camP.z+(Math.random()-.5)*shake);orbitCam(dt,px,y+1,pz);blendLook(px,y+1,pz,px+f2x*4,y+1.6,pz+f2z*4);
   cam.fov=65+Math.abs(v)*.25;cam.updateProjectionMatrix();
+  if(fp)firstPerson();cam.updateProjectionMatrix();
   spdEl.textContent=Math.round(Math.abs(v)*3.6);
   document.getElementById('dm').textContent='';
   env(now);ren.render(scene,cam);
