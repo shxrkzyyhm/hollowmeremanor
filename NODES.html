@@ -148,11 +148,62 @@ const maps=[
 maps.push({name:'Apex Circuit',desc:'Closed race track with barriers, lap timing and rivals',circuit:1,sky:0xcfe6f5,top:0x3f7fc8,wl:-10,wc:0x3f8fc4,fog:[160,340],road:0x3b3e44,sw:'linear-gradient(90deg,#3b3e44,#d8372c,#eee,#4f8a3f)',
   h:()=>0,col:(h,x,z,c)=>c.setHSL(.27,.45,.32+.04*Math.sin(x*.1)*Math.sin(z*.1)),
   decor:(g,r,x,z,h)=>{if(r()<.4)pine(g,x,h,z,.8+r()*.8,dm.pine)}});
+const apex=maps[maps.length-1];
+apex.pts=[[-110,-80],[60,-80],[140,-60],[150,10],[90,40],[30,20],[-20,60],[-60,110],[-140,90],[-165,10],[-155,-60]];apex.start=[-40,-80];
+for(const[name,desc,pts]of[
+  ['Thunder Oval','Flat-out speedway inside a packed stadium',[[-80,-80],[80,-80],[140,-55],[160,0],[140,55],[80,80],[-80,80],[-140,55],[-160,0],[-140,-55]]],
+  ['Harbour Hairpins','Long straights and tight hairpins',[[-130,-90],[100,-90],[150,-60],[120,-20],[20,-20],[-10,20],[30,60],[140,60],[140,120],[-110,120],[-160,60],[-165,-40]]],
+  ['Serpent Ring','Twisting stadium circuit full of bends',[[-100,-110],[80,-110],[150,-80],[150,-10],[90,10],[80,70],[140,110],[60,150],[-30,100],[-100,130],[-170,80],[-120,10],[-170,-60]]]
+])maps.push(Object.assign({},apex,{name,desc,pts,start:[(pts[0][0]+pts[1][0])/2,pts[0][1]]}));
 let M=maps[0];
 const TN=240,TW=8,WALL=12.5,LAPS=3;
-const TS=(()=>{const c=new THREE.CatmullRomCurve3([[-110,-80],[60,-80],[140,-60],[150,10],[90,40],[30,20],[-20,60],[-60,110],[-140,90],[-165,10],[-155,-60]].map(p=>new THREE.Vector3(p[0],0,p[1])),true);
-  const a=c.getSpacedPoints(TN).slice(0,TN);let k=0;a.forEach((p,i)=>{if(Math.hypot(p.x+40,p.z+80)<Math.hypot(a[k].x+40,a[k].z+80))k=i});
-  return a.slice(k).concat(a.slice(0,k)).map((p,i,l)=>{const q=l[(i+1)%TN],d=Math.hypot(q.x-p.x,q.z-p.z);return{x:p.x,z:p.z,tx:(q.x-p.x)/d,tz:(q.z-p.z)/d,d}})})();
+function makeTS(m){const c=new THREE.CatmullRomCurve3(m.pts.map(p=>new THREE.Vector3(p[0],0,p[1])),true);
+  const a=c.getSpacedPoints(TN).slice(0,TN),[sx,sz]=m.start;let k=0;a.forEach((p,i)=>{if(Math.hypot(p.x-sx,p.z-sz)<Math.hypot(a[k].x-sx,a[k].z-sz))k=i});
+  return a.slice(k).concat(a.slice(0,k)).map((p,i,l)=>{const q=l[(i+1)%TN],d=Math.hypot(q.x-p.x,q.z-p.z);return{x:p.x,z:p.z,tx:(q.x-p.x)/d,tz:(q.z-p.z)/d,d}})}
+let TS=makeTS(apex);
+// ---------- stadium (stands adapted from Touchline Manager) ----------
+function bowlBand(path,d0,y0,d1,y1,m,parent){const v=[];
+  for(let i=0;i<path.length-1;i++){const a=path[i],b=path[i+1],A=[a.px+a.nx*d0,y0,a.pz+a.nz*d0],B=[b.px+b.nx*d0,y0,b.pz+b.nz*d0],C=[b.px+b.nx*d1,y1,b.pz+b.nz*d1],D=[a.px+a.nx*d1,y1,a.pz+a.nz*d1];v.push(...A,...B,...C,...A,...C,...D)}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));g.computeVertexNormals();parent.add(new THREE.Mesh(g,m))}
+const stadiums=new Map();
+function buildStadium(){if(stadiums.has(M))return stadiums.get(M);
+  const grp=new THREE.Group(),touch=matchMedia('(pointer:coarse)').matches,gap=touch?1.4:.8;
+  const std=c=>new THREE.MeshLambertMaterial({color:c,side:THREE.DoubleSide}),conc=std(0x8a908c),riser=std(0x565c59),wall=std(0x2c3336),roof=std(0xaab4ba),steel=std(0x9aa3a8),led=new THREE.MeshBasicMaterial({color:0xdfe8ff,side:THREE.DoubleSide});
+  const box=(w,h,d,m,x,y,z)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);grp.add(o)};
+  // keep only the stretches where a stand clears both the track and other stands
+  const taken=[],runs=[];
+  for(const side of[-1,1]){let run=[];
+    for(let i=0;i<=TN;i+=3){const p=TS[i%TN],nx=-p.tz*side,nz=p.tx*side,q={px:p.x+nx*(WALL+1.5),pz:p.z+nz*(WALL+1.5),nx,nz};
+      const pts=[0,5,10.5].map(d=>[q.px+nx*d,q.pz+nz*d]);
+      const ok=pts.every(([x,z])=>nearT(x,z).d>WALL+1&&!taken.some(t=>(t.side!==side||Math.abs(t.i-i)>24&&Math.abs(t.i-i)<TN-24)&&Math.hypot(t.x-x,t.z-z)<6));
+      if(ok){run.push(q);pts.forEach(([x,z])=>taken.push({x,z,i,side}))}else{if(run.length>2)runs.push(run);run=[]}}
+    if(run.length>2)runs.push(run)}
+  const tiers=[{d:0,y:1.15,rows:7,rise:.42},{d:5.4,y:6.4,rows:6,rise:.58}],D=.85;
+  const seatG=new THREE.BoxGeometry(.46,.4,.4),bodyG=new THREE.CylinderGeometry(.15,.21,.52,5),headG=new THREE.IcosahedronGeometry(.14,0);
+  const kits=[0xd8372c,0x1463d6,0xf2f2f2,0xe8c547,0x1f7a4d,0x7b3fe4],skins=[0xf1c8a5,0xc68863,0x7a4a2e],o=new THREE.Object3D(),col=new THREE.Color();
+  const crowd=(geo,list,y,colour)=>{if(!list.length)return;const c=list.reduce((a,s)=>[a[0]+s[0]/list.length,a[1]+s[2]/list.length],[0,0]),g=geo.clone();
+    const m=new THREE.InstancedMesh(g,new THREE.MeshLambertMaterial(),list.length);let R=0;
+    list.forEach(([x,h,z,f],i)=>{o.position.set(x-c[0],h+y,z-c[1]);o.rotation.y=f;o.updateMatrix();m.setMatrixAt(i,o.matrix);m.setColorAt(i,col.setHex(colour()));R=Math.max(R,Math.hypot(x-c[0],h+y,z-c[1]))});
+    g.boundingSphere=new THREE.Sphere(new THREE.Vector3(),R+1);m.position.set(c[0],0,c[1]);grp.add(m)};
+  const any=a=>()=>a[Math.floor(Math.random()*a.length)];
+  let n=0;
+  for(const run of runs)for(let j=0;j<run.length-1;j+=8){const path=run.slice(j,j+9),seats=[];
+    bowlBand(path,0,0,0,1.15,wall,grp);bowlBand(path,-.02,.99,-.02,1.11,led,grp);
+    tiers.forEach((t,ti)=>{for(let i=0;i<t.rows;i++){const d=t.d+i*D,y=t.y+i*t.rise;
+        if(i)bowlBand(path,d,y-t.rise,d,y,riser,grp);bowlBand(path,d,y,d+D,y,conc,grp);
+        let s=0,next=gap/2;
+        for(let k=0;k<path.length-1;k++){const a=path[k],b=path[k+1],e=d+D*.55,ax=a.px+a.nx*e,az=a.pz+a.nz*e,bx=b.px+b.nx*e,bz=b.pz+b.nz*e,len=Math.hypot(bx-ax,bz-az);
+          for(;next<=s+len;next+=gap){const u=(next-s)/len;if(next%11>1.3)seats.push([ax+(bx-ax)*u,y,az+(bz-az)*u,Math.atan2(-a.nx,-a.nz)])}s+=len}}
+      const back=t.d+t.rows*D,top=t.y+(t.rows-1)*t.rise;
+      bowlBand(path,back,ti?t.y-1.1:0,back,top+1.3,wall,grp);
+      if(ti){bowlBand(path,t.d,t.y-1.1,t.d,t.y+.1,wall,grp);bowlBand(path,t.d-.03,t.y-.75,t.d-.03,t.y-.35,led,grp);
+        bowlBand(path,t.d+1,top+3.6,back+.4,top+2.6,roof,grp);
+        for(const p of[path[0],path[path.length-1]])box(.25,top+2.8,.25,steel,p.px+p.nx*back,(top+2.8)/2,p.pz+p.nz*back)}});
+    crowd(seatG,seats,.25,()=>0x48534e);
+    const fans=seats.filter(()=>Math.random()<.8);crowd(bodyG,fans,.66,any(kits));crowd(headG,fans,1.06,any(skins));
+    if(n++%3===0){const p=path[Math.floor(path.length/2)],x=p.px+p.nx*12,z=p.pz+p.nz*12;
+      if(nearT(x,z).d>WALL+4){box(.6,24,.6,wall,x,12,z);box(4,2,4,led,x,24.5,z)}}}
+  stadiums.set(M,grp);return grp}
 const imod=i=>((i%TN)+TN)%TN;
 function nearT(x,z){let i=0,best=1e12;for(let k=0;k<TN;k++){const p=TS[k],d=(x-p.x)*(x-p.x)+(z-p.z)*(z-p.z);if(d<best){best=d;i=k}}const p=TS[i],lat=(x-p.x)*-p.tz+(z-p.z)*p.tx;return{i,lat,d:Math.sqrt(best),nx:-p.tz,nz:p.tx}}
 const isRoad=(x,z)=>M.circuit?nearT(x,z).d<TW+.5:Math.abs(z-roadZ(x))<6;
@@ -167,7 +218,7 @@ function buildTrack(){const pos=[],col=[],uv=[],idx=[],C=new THREE.Color(),O=[-T
   const grp=new THREE.Group();grp.add(new THREE.Mesh(g,roadMat));
   const walls=new THREE.InstancedMesh(new THREE.BoxGeometry(.5,1,1),new THREE.MeshStandardMaterial({roughness:.8}),TN*2),o=new THREE.Object3D();
   for(let i=0;i<TN;i++)for(const side of[-1,1]){const a=P(i,side*(WALL+.25)),b=P(i+1,side*(WALL+.25)),n=i*2+(side>0);o.position.set((a[0]+b[0])/2,.5,(a[2]+b[2])/2);o.rotation.y=Math.atan2(b[0]-a[0],b[2]-a[2]);o.scale.z=Math.hypot(b[0]-a[0],b[2]-a[2])+.1;o.updateMatrix();walls.setMatrixAt(n,o.matrix);walls.setColorAt(n,C.setHex(i%4<2?0xd8372c:0xeeeeee))}
-  walls.frustumCulled=false;grp.add(walls);return grp}
+  walls.frustumCulled=false;grp.add(walls,buildStadium());return grp}
 // ---------- racing ----------
 let race=null;
 const fmt=t=>Math.floor(t/60)+':'+(t%60).toFixed(1).padStart(4,'0');
@@ -223,13 +274,13 @@ const wear=(m,k)=>{const{map,normalMap,roughnessMap}=carSkin[k];return Object.as
 
 // reflections: a small picture of each map's sky for shiny things to mirror
 const pmrem=new THREE.PMREMGenerator(ren),envCache=[];let envTex=null;
-function envFor(i){if(envCache[i])return envCache[i];const m=maps[i],sc=new THREE.Scene(),g=new THREE.SphereGeometry(50,32,16),p=g.attributes.position,col=[],top=new THREE.Color(m.top),sky=new THREE.Color(m.sky),ground=new THREE.Color([0x4d6b34,0xb08a55,0xcfd8e2][i]),c=new THREE.Color();
+function envFor(i){if(envCache[i])return envCache[i];const m=maps[i],sc=new THREE.Scene(),g=new THREE.SphereGeometry(50,32,16),p=g.attributes.position,col=[],top=new THREE.Color(m.top),sky=new THREE.Color(m.sky),ground=new THREE.Color([0x4d6b34,0xb08a55,0xcfd8e2][i]||0x4d6b34),c=new THREE.Color();
   for(let k=0;k<p.count;k++){const y=p.getY(k)/50;if(y>=0)c.copy(sky).lerp(top,Math.pow(y,.5));else c.copy(ground).lerp(sky,Math.max(0,1+y*8));col.push(c.r,c.g,c.b)}
   g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));sc.add(new THREE.Mesh(g,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.BackSide})));
   const s=new THREE.Mesh(new THREE.SphereGeometry(5,12,8),new THREE.MeshBasicMaterial({color:new THREE.Color(8,7.5,6)}));s.position.set(80,120,40).normalize().multiplyScalar(40);sc.add(s);
   return envCache[i]=pmrem.fromScene(sc,.02).texture}
 const shiny=(m,k)=>{m.envMap=envTex;m.envMapIntensity=k;m.userData.env=true;return m};
-function useTextures(i){envTex=envFor(i);const t=[TX.grass,TX.sand,TX.snow][i%3];
+function useTextures(i){envTex=envFor(i);const t=(maps[i].circuit?TX.grass:[TX.grass,TX.sand,TX.snow][i]);
   for(const k of['map','normalMap','roughnessMap']){t[k].repeat.set(16,16);tMat[k]=t[k]}
   tMat.needsUpdate=true;scene.traverse(o=>{const m=o.material;if(m&&m.userData&&m.userData.env){m.envMap=envTex;m.needsUpdate=true}})}
 
@@ -248,7 +299,7 @@ function makeChunk(cx,cz){
   const r=rng(((cx*73856093)^(cz*19349663))>>>0);
   for(let i=0;i<12;i++){
     const lx=(r()-.5)*CS,lz=(r()-.5)*CS,wx=lx+cx*CS,wz=lz+cz*CS;
-    if(M.circuit?nearT(wx,wz).d<WALL+8:Math.abs(wz-roadZ(wx))<9)continue;
+    if(M.circuit?nearT(wx,wz).d<WALL+20:Math.abs(wz-roadZ(wx))<9)continue;
     M.decor(grp,r,lx,lz,H(wx,wz));
   }
   const obs=[],kids=grp.children;kids.forEach((o,i)=>{const t=o.geometry,X=o.position.x+cx*CS,Z=o.position.z+cz*CS,k=o.scale.x;
@@ -277,7 +328,8 @@ const cars=[
  {name:'Sand Flea',tag:'Short buggy with big wheels for rough ground',color:0x16a3b8,L:3.4,W:1.9,r:.48,hb:1,cb:-.8,cf:.4,ch:.55,rake:.6,rr:.4,spd:50,acc:28,turn:1.25,rough:.95,cam:8},
  {name:'GT3 Racer',tag:'Track-tuned coupe with a big wing',color:0x1463d6,L:4.5,W:2.15,r:.37,hb:.78,cb:-1.1,cf:.8,ch:.48,rake:1.2,rr:.9,spoiler:1,spd:72,acc:36,turn:1.35,cam:9},
  {name:'LM Prototype',tag:'Long, low endurance racer with huge top speed',color:0xf2f2f2,L:5,W:2.2,r:.36,hb:.68,cb:-.9,cf:.9,ch:.45,rake:1.7,rr:1.5,spoiler:1,spd:84,acc:38,turn:1.3,cam:9.5},
- {name:'Stock Car',tag:'Heavy oval racer that likes contact',color:0xc2189b,L:4.9,W:2.15,r:.38,hb:.9,cb:-1.2,cf:.7,ch:.55,rake:1,rr:.8,spoiler:1,spd:76,acc:32,turn:1.05,cam:9.5}
+ {name:'Stock Car',tag:'Heavy oval racer that likes contact',color:0xc2189b,L:4.9,W:2.15,r:.38,hb:.9,cb:-1.2,cf:.7,ch:.55,rake:1,rr:.8,spoiler:1,spd:76,acc:32,turn:1.05,cam:9.5},
+ {name:'Vipur',tag:'Red coupe-SUV with a sweeping roofline',color:0xa80f1c,clad:1,L:4.5,W:2.15,r:.47,hb:1.12,cb:-1.75,cf:.8,ch:.6,rake:1.1,rr:1.9,spd:66,acc:31,turn:1.15,rough:.85,cam:9.5}
 ];
 function prof(pts,w,bev,grow=0){
   const s=new THREE.Shape();pts.forEach((p,i)=>i?s.lineTo(p[0],p[1]):s.moveTo(p[0],p[1]));
@@ -400,6 +452,7 @@ function buildBike(s){
 function buildF1(s){
   const g=new THREE.Group(),L=s.L,r=s.r,hw=s.W/2-.18;
   const paint=shiny(new THREE.MeshPhysicalMaterial({color:s.color,metalness:.25,roughness:.4,clearcoat:.8}),.5),dark=mat(0x1b1d21),lamp=mat(0xfff6c8,{emissive:0xfff6c8,emissiveIntensity:1}),tail=mat(0xc01818,{emissive:0xff1a1a,emissiveIntensity:.5}),white=mat(0xf2f2f2);
+  const chrome=shiny(mat(0xd5dae1,{metalness:1,roughness:.18}),1.2);
   for(const m of[paint,dark,lamp,tail,white,chrome])m.vertexColors=true;
   const parts=[],add=(w,h,d,m,x,y,z,hp)=>{const o=new THREE.Mesh(tessellate(rbox(w,h,d,Math.min(w,h,d)*.4),.28),m);o.position.set(x,y,z);g.add(o);if(hp)parts.push({m:o,hp});return o};
   add(1.25,.07,L*.62,dark,0,.2,-.2);
@@ -466,7 +519,7 @@ function buildCar(s){
     add(bx(.03,hb-y0-.25,.03),dark,x*(hw+.022),(hb+y0)/2,s.cb+.15);
     add(bx(.03,hb-y0-.25,.03),dark,x*(hw+.022),(hb+y0)/2,s.cf-.1);
     part(add(rbox(.18,.13,.14,.06),paint,x*(hw+.08),hb+.12,s.cf-.05),.5);
-    for(const z of[L*.31,-L*.31]){const arch=new THREE.TorusGeometry(r*1.13,.07,10,24,Math.PI);arch.scale(1,1,1.4);arch.rotateY(Math.PI/2);add(arch,paint,x*hw,r,z)}
+    for(const z of[L*.31,-L*.31]){const arch=new THREE.TorusGeometry(r*1.13,.07,10,24,Math.PI);arch.scale(1,1,1.4);arch.rotateY(Math.PI/2);add(arch,s.clad?dark:paint,x*hw,r,z)}
     part(add(rbox(.42,.15,.1,.05),lamp,x*(hw-.35),hb-.2,L/2+.025),.8);
     part(add(rbox(.42,.14,.1,.05),tail,x*(hw-.3),hb-.15,-L/2-.025),.8);
   }
@@ -480,12 +533,14 @@ function buildCar(s){
     add(bx(BW-.1,.4,.08),paint,0,hb+.2,-L/2+.08);add(bx(BW-.1,.4,.08),paint,0,hb+.2,s.cb+.0);
     add(bx(.08,.12,.9),dark,0,hb+.06,bz-.1);
     add(bx(BW,.1,.12),chrome,0,y0+.1,L/2+.02);}
+  if(s.clad){for(const x of[-1,1]){add(rbox(.1,.2,L*.4,.04),dark,x*(hw+.02),y0+.08,0);add(prof([[s.cb,hb],[s.cb+.65,hb],[topB+.12,top],[topB,top]],.08,0),paint,x*gx,0,0)}
+    part(add(rbox(BW-.3,.07,.22,.03),dark,0,hb+.05,-L/2+.2),.7);add(rbox(BW*.7,.24,.08,.03),dark,0,y0+.16,L/2+.09);add(rbox(BW*.75,.22,.08,.03),dark,0,y0+.14,-L/2-.09)}
   const wheels=[],front=[];
-  const sm=shiny(mat(0x3a3f47,{metalness:.9,roughness:.4}),.8),tire=wear(mat(0x17181a,{metalness:0}),'tread');
+  const sm=shiny(mat(s.clad?0x15171a:0x3a3f47,{metalness:.9,roughness:.4}),.8),tire=wear(mat(0x17181a,{metalness:0}),'tread');
   for(const[sx,z]of[[-1,L*.31],[1,L*.31],[-1,-L*.31],[1,-L*.31]]){
     const pv=new THREE.Group(),sp=new THREE.Group();
     const t=new THREE.Mesh(new THREE.LatheGeometry([[.6,-.14],[.86,-.155],[.96,-.13],[1,-.07],[1,.07],[.96,.13],[.86,.155],[.6,.14]].map(p=>new THREE.Vector2(p[0]*r,p[1])),28),tire);t.rotation.z=Math.PI/2;
-    const rm=new THREE.Mesh(new THREE.CylinderGeometry(r*.64,r*.64,.32,16),chrome);rm.rotation.z=Math.PI/2;
+    const rm=new THREE.Mesh(new THREE.CylinderGeometry(r*.64,r*.64,.32,16),s.clad?dark:chrome);rm.rotation.z=Math.PI/2;
     sp.add(t,rm);
     for(let i=0;i<5;i++){const k=new THREE.Mesh(bx(.34,.07,r*1.0),sm);k.rotation.x=i*Math.PI*2/5;sp.add(k)}
     const hub=new THREE.Mesh(new THREE.CylinderGeometry(r*.17,r*.17,.36,8),chrome);hub.rotation.z=Math.PI/2;sp.add(hub);
@@ -538,7 +593,7 @@ function readPad(dt){
     else{if(hit(9))setMode('menu');else{if(hit(2))resetRun();if(hit(3))flip();if(hit(4))setSignal(1);if(hit(5))setSignal(-1);if(hit(8))toggleView()}}
   }
   pad.was=g.buttons.map(b=>b.value>.5)}
-function applyMap(){body=null;race=null;if(typeof ais!=='undefined'&&isHost)ais=[];M=maps[selMap];useTextures(selMap);scene.background.setHex(M.sky);scene.fog.color.setHex(M.sky);scene.fog.near=M.fog[0];scene.fog.far=M.fog[1];clearChunks();updateChunks(0,0);paintSky();water.material.color.setHex(M.wc);water.position.y=M.wl;buildRoad(0)}
+function applyMap(){body=null;race=null;if(typeof ais!=='undefined'&&isHost)ais=[];M=maps[selMap];if(M.circuit)TS=makeTS(M);useTextures(selMap);scene.background.setHex(M.sky);scene.fog.color.setHex(M.sky);scene.fog.near=M.fog[0];scene.fog.far=M.fog[1];clearChunks();updateChunks(0,0);paintSky();water.material.color.setHex(M.wc);water.position.y=M.wl;buildRoad(0)}
 function applyCar(){if(car){dropPerson(car);scene.remove(car.g)}spec=allCars[selCar]||cars[0];car=buildCar(spec);scene.add(car.g);
   document.documentElement.style.setProperty('--acc','#'+spec.color.toString(16).padStart(6,'0'))}
 function view(){const W=innerWidth,Hh=innerHeight;
