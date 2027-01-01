@@ -1470,7 +1470,7 @@ const leaderState={mode:1,show:{1:'all',2:'all',3:'all',4:'all'},page:0};
 function leaderScreen(){
   const st=leaderState,go=change=>()=>{Object.assign(st,{page:0},change);leaderScreen()},on=(is,label)=>is?'● '+label:label,show=st.show[st.mode],pick=v=>go({show:{...st.show,[st.mode]:v}});
   const m=listScreen('Leaderboards',st.mode?`${{all:'All players',yes:'You and your friends',no:'You and players who aren’t friends'}[show]} · ranked ${st.mode}v${st.mode}`:'All ranks, highest first',
-    [...[1,2,3,4].map(n=>[on(st.mode==n,n+'v'+n),go({mode:n})]),[on(!st.mode,'All ranks'),go({mode:0})],
+    [...[1,2,3,4].map(n=>[on(st.mode==n,n+'v'+n),go({mode:n})]),[on(!st.mode,'All ranks'),go({mode:0})],['Live leaderboard',liveScreen],
      ...(st.mode?[[on(show=='all','Everyone'),pick('all')],[on(show=='yes','Friends'),pick('yes')],[on(show=='no','Not friends'),pick('no')]]:[]),['Back',menu]]);
   const bar=document.createElement('div');bar.className='tabs';bar.append(...m.querySelectorAll(':scope>button'));m.append(bar);
   const wrap=document.createElement('div');wrap.className='plist';m.append(wrap);
@@ -1868,8 +1868,14 @@ function snapshot(id){
   ball.visible=true;save.car=was;dress();return c.toDataURL('image/jpeg',.85);
 }
 const lobbyPals=()=>[save.party,save.party2].filter(n=>n&&playerOf(n));
-function parkPals(){lobbyPals().forEach((n,i)=>{const c=[mate,mate2][i];nameTag(c,n,'#9cc8ff');dressBot(c,playerOf(n)[1]);c.flame.visible=false})}
-function menu(){variant=gmode='';chaos=false;netClose();clearRules();watching=false;sv.style.display='none';dress();if(two){two=false;teamN=1;dress()}run=false;teamMode=1;teamN=1;refresh=null;ranked=paused=tour=two=free=false;rankUnlocks();$('quit').style.display='none';reset();
+// who stands beside you on the main menu: your online party, otherwise your bot partymates
+function homeCrew(){
+  if(NET){const list=NET.host?NET.players:NET.lobby&&NET.lobby.players||[],mine=NET.host?0:NET.you;
+    return list.filter(p=>p.id!=mine).slice(0,3).map(p=>({name:p.name,car:netCar(p.car)}))}
+  return lobbyPals().map(n=>({name:n,car:playerOf(n)[1]}));
+}
+function parkPals(){for(const c of[mate,mate2,mate3])c.pk=null;lobbyPals().forEach((n,i)=>{const c=[mate,mate2][i];nameTag(c,n,'#9cc8ff');dressBot(c,playerOf(n)[1]);c.flame.visible=false})}
+function menu(){variant=gmode='';chaos=false;const stay=NET&&!NET.inMatch&&(!NET.host||NET.players.length>1||Object.keys(NET.invited).length);if(stay){if(NET.host&&NET.ended){NET.ended=false;netLobbyChangedQuiet()}}else netClose();clearRules();watching=false;sv.style.display='none';dress();if(two){two=false;teamN=1;dress()}run=false;teamMode=1;teamN=1;refresh=null;ranked=paused=tour=two=free=false;rankUnlocks();$('quit').style.display='none';reset();
   const map=MAPS[save.map||0][0],cars=ITEMS.filter(i=>i[1]=='car'),owned=cars.filter(i=>save.own.includes(i[0])).length;
   const m=$('msg');show('');m.className='h menu home';m.style.display='block';parkPals();
   const row=(act,label,info,extra='')=>`<button data-act="${act}" data-info="${info}"${extra}>${label}</button>`;
@@ -2495,9 +2501,30 @@ function drawParty(){
 /* ---------- who is online ---------- */
 // there is no server of our own: one open game holds a shared address and keeps the list of everyone else
 const DIRID=()=>NET_ID+'dir';
-const dirMe=()=>netSend(DIR.conn,{t:'me',name:netName(save.name),show:!!save.pub&&!save.away});
+const dirMe=()=>netSend(DIR.conn,{t:'me',name:netName(save.name),show:!!save.pub&&!save.away,r:save.pub&&!save.away?liveRanks():null});
 function dirSet(names){if(names.join('\n')!=DIR.list.join('\n')){DIR.list=names;drawParty()}}
-function dirStop(){const{conn,hub}=DIR;DIR.conn=DIR.hub=null;if(conn)try{conn.close()}catch(e){}if(hub)try{hub.destroy()}catch(e){}dirSet([])}
+// real players' ranks: only those with a public profile are shared, and only while they have the game open
+const LIVE=[['rank','1v1'],['rank2','2v2'],['rank3','3v3'],['rank4','4v4'],['hs2','Half-split 2v2'],['hs3','Half-split 3v3'],['bc2','Ballchaser 2v2'],['bc3','Ballchaser 3v3']];
+const liveRanks=()=>Object.fromEntries(LIVE.map(([k])=>{const r=save[k];return[k,r&&r.placed>=PLACE?Math.round(r.pts):-1]}));
+const liveClean=r=>Object.fromEntries(LIVE.map(([k])=>{const v=r?r[k]:-1;return[k,Number.isFinite(v)&&v>=0?Math.min(9999,Math.round(v)):-1]}));
+let liveMode=2;
+function liveScreen(){
+  netGoOnline();
+  const on=save.pub&&!save.away;
+  const m=listScreen('Live leaderboard','Real players with the game open now',
+    [...LIVE.map(([k,label],i)=>[(liveMode==i?'● ':'')+label,()=>{liveMode=i;liveScreen()}]),
+     [`Share my rank: ${on?'On':'Off'} ↻`,()=>{save.pub=!on;if(save.pub)save.away=false;keep();dirMe();liveScreen()}],['Back',leaderScreen]]);
+  const bar=document.createElement('div');bar.className='tabs';bar.append(...m.querySelectorAll(':scope>button'));m.append(bar);
+  const wrap=document.createElement('div');wrap.className='plist';wrap.id='liveRows';m.append(wrap);
+  drawLive()}
+function drawLive(){
+  const wrap=$('liveRows');if(!wrap)return;
+  const k=LIVE[liveMode][0],on=save.pub&&!save.away,list=(DIR.board||[]).map(x=>({n:x.name,p:x.r[k]}));
+  if(netKey(save.name).length>=3)list.push({n:save.name,p:liveRanks()[k],me:true});
+  list.sort((a,b)=>b.p-a.p);
+  const note=netKey(save.name).length<3?'Choose a username (3 letters or more) to join.':!USER||USER.state!='ready'?'Connecting…':list.length<2?'No one else is sharing their rank right now.':'';
+  wrap.innerHTML=list.map((x,i)=>`<div class="prow"><span>${x.p<0?'–':'#'+(i+1)+' '+badge(tierOf(x.p),'1.6em',divOf(x.p))} <b${x.me?' style="color:#ffd23a"':''}>${esc(x.n)}</b>${x.me?on?' (you)':' (you, hidden from others)':''}<small>${x.p<0?'Unranked':rankName(x.p)+' · '+x.p+' RP'}</small></span></div>`).join('')+(note?`<p>${note}</p>`:'')}
+function dirStop(){const{conn,hub}=DIR;DIR.conn=DIR.hub=null;DIR.board=[];if(conn)try{conn.close()}catch(e){}if(hub)try{hub.destroy()}catch(e){}dirSet([])}
 function dirTick(){
   if(!USER||USER.state!='ready')return;
   const c=DIR.conn,now=Date.now();
@@ -2508,21 +2535,23 @@ function dirTick(){
   const n=DIR.conn=USER.peer.connect(DIRID(),{reliable:true,serialization:'json'});DIR.since=now;
   n.on('open',()=>{if(DIR.conn===n){DIR.seen=Date.now();dirMe()}});
   n.on('data',m=>{if(DIR.conn!==n||!m||m.t!='list'||!Array.isArray(m.names))return;DIR.seen=Date.now();
+    DIR.board=(Array.isArray(m.board)?m.board.slice(0,100):[]).filter(x=>x&&netKey(x.name)!=netKey(save.name)).map(x=>({name:netName(x.name),r:liveClean(x.r)}));drawLive();
     dirSet(m.names.slice(0,100).map(netName).filter(x=>netKey(x)!=netKey(save.name)))});
-  n.on('close',()=>{if(DIR.conn===n){DIR.conn=null;dirSet([])}});
+  n.on('close',()=>{if(DIR.conn===n){DIR.conn=null;DIR.board=[];drawLive();dirSet([])}});
 }
 function dirHost(){
   if(DIR.hub)return;
   const hub=DIR.hub=new Peer(DIRID()),all=new Map(),prefix=NET_ID+'u-';
   const names=()=>{for(const[c,v]of all)if(Date.now()-v.at>90000)all.delete(c);return[...all.values()].filter(v=>v.show).map(v=>v.name).sort()};
-  const tell=()=>{const l=names();for(const c of all.keys())netSend(c,{t:'list',names:l})};
+  const tell=()=>{const l=names();for(const c of all.keys())netSend(c,{t:'list',names:l,board:board()})};
+  const board=()=>[...all.values()].filter(v=>v.show).slice(0,100).map(v=>({name:v.name,r:v.r}));
   hub.on('error',()=>{if(DIR.hub===hub){DIR.hub=null;try{hub.destroy()}catch(e){}}});
   hub.on('connection',c=>{
     if(!String(c.peer).startsWith(prefix))return c.close();
     const key=netKey(String(c.peer).slice(prefix.length));
     c.on('data',m=>{if(!m||m.t!='me')return;
-      const old=all.get(c),v={name:netKey(m.name)==key?netName(m.name):key,show:m.show===true,at:Date.now()};all.set(c,v);
-      if(!old||old.show!=v.show)tell();else netSend(c,{t:'list',names:names()})});
+      const old=all.get(c),v={name:netKey(m.name)==key?netName(m.name):key,show:m.show===true,r:liveClean(m.r),at:Date.now()};all.set(c,v);
+      if(!old||old.show!=v.show)tell();else netSend(c,{t:'list',names:names(),board:board()})});
     c.on('close',()=>{all.delete(c);tell()});
   });
 }
@@ -2727,12 +2756,12 @@ function onlineMenu(){
   ${tile('custom','CUSTOM GAMES','#2b7fe8',icon('M10 18h44M10 32h44M10 46h44M22 12v12M42 26v12M28 40v12'),' sm')}
   </div><div class="pf"><div><button data-act="back" data-back>Back</button>${NET?'<button data-act="party">Back to party</button>':''}</div><span>${esc(save.name)} · ${myRank()}${titleHTML()}</span></div>`;
   // picking a tile sets up the party, then the lobby is where friends are invited
-  const pick=o=>{const n=NET||netHost();Object.assign(n,{comp:false,gm:'',chaos:false,custom:false},o);if(n.comp)n.size=Math.min(3,n.size);netLobbyChanged()};
+  const pick=o=>{const n=NET||netHost();Object.assign(n,{comp:false,gm:'',chaos:false,custom:false},o);netLobbyChanged()};
   const acts={casual:()=>modeMenu(false),comp:()=>modeMenu(true),invite:inviteScreen,chaos:()=>pick({chaos:true}),hs:()=>pick({gm:'hs'}),bc:()=>pick({gm:'bc'}),custom:()=>{pick({custom:true});customMenu()},back:menu,party:netLobby};
   for(const e of m.querySelectorAll('button'))e.onclick=()=>acts[e.dataset.act]();
   m.querySelector('.tile').setAttribute('data-first','');m.scrollTop=0;netStatus();focusFirst()}
 function modeMenu(comp){
-  const modes=[['',3,'STANDARD','std','#1c86e0'],['',2,'DOUBLES','ripper','#e8651c'],['',1,'DUEL','pickup','#c9a21a'],...(comp?[]:[['',4,'CHAOS','monster','#8a4be0']]),
+  const modes=[['',3,'STANDARD','std','#1c86e0'],['',2,'DOUBLES','ripper','#e8651c'],['',1,'DUEL','pickup','#c9a21a'],['',4,'CHAOS','monster','#8a4be0'],
     ['hs',2,'HALF-SPLIT','ripper','#0f9f8f'],['hs',3,'HALF-SPLIT','std','#0f9f8f'],['bc',2,'BALLCHASER','ripper','#d6336c'],['bc',3,'BALLCHASER','std','#d6336c']];
   for(const q of modes)if(!tileArt['r'+q[3]])tileArt['r'+q[3]]=snapshot(q[3]);
   show('');const m=$('msg');m.className='h menu play rk';
@@ -2809,16 +2838,19 @@ function netHostData(p,m){
   const n=NET,c=p.slot!=null&&ALL[p.slot];
   if(m.t=='in'&&c&&c.net){const i=c.net;i.g=netNum(m.g);i.p=netNum(m.p);i.turn=netNum(m.turn);i.roll=netNum(m.roll);i.boost=!!m.boost;i.jump=!!m.jump;i.taps=m.taps|0;i.use=m.use|0}
   else if(m.t=='say'&&c&&n.inMatch){const text=m.text!=null?cleanChat(m.text):CHATS[m.i|0];p.said=(p.said||[]).filter(t=>clock-t<4);if(text&&p.said.length<3){p.said.push(clock);chatLine(c,text)}}
-  else if(m.t=='team'){const t=p.team^1;if(!n.inMatch&&n.players.filter(q=>q.team==t).length<4){p.team=t;netLobbyChanged()}}
+  else if(m.t=='team'){const t=p.team^1;if(!n.inMatch&&n.players.filter(q=>q.team==t).length<4){n.together=false;p.team=t;netLobbyChanged()}}
   else if(m.t=='bye')netDrop(p);
   else if(m.t=='ready'){p.ready=!p.ready;if(n.auto&&!n.inMatch&&!n.ended&&n.players.slice(1).every(q=>q.ready))netStartHost();else netLobbyChanged()}
   else if(m.t=='vote'&&n.ended){p.vote=true;if(n.players.slice(1).every(q=>q.vote))netRematch();else{toast(p.name+' wants a rematch');netResult()}}
   else if(m.t=='pong')p.ms=Math.max(0,Math.min(9999,Date.now()-m.ts|0));
 }
-const netRoster=()=>({t:'lobby',gm:NET.gm||'',comp:!!NET.comp,auto:!!NET.auto,board:NET.board||{},custom:!!NET.custom,size:netSize(),chaos:NET.custom?customRules().mode==1:NET.chaos,inMatch:NET.inMatch,len:NET.len,best:NET.best,players:NET.players.map(p=>({id:p.id,name:p.name,team:p.team,ms:p.ms,ready:p.ready}))});
+const netRoster=()=>({t:'lobby',gm:NET.gm||'',comp:!!NET.comp,auto:!!NET.auto,board:NET.board||{},custom:!!NET.custom,size:netSize(),chaos:NET.custom?customRules().mode==1:NET.chaos,inMatch:NET.inMatch,len:NET.len,best:NET.best,players:NET.players.map(p=>({id:p.id,car:p.car,name:p.name,team:p.team,ms:p.ms,ready:p.ready}))});
 const netSize=()=>Math.max(NET.size,NET.players.filter(p=>p.team==0).length,NET.players.filter(p=>p.team==1).length);
 function netLobbyChangedQuiet(){for(const p of NET.players)netSend(p.conn,{...netRoster(),you:p.id})}
+// friends play on the same side unless the host chooses otherwise (or they don't all fit)
+function netGroup(){const n=NET;if(n.together!==false)n.players.forEach((p,i)=>p.team=i<n.size?0:1)}
 function netLobbyChanged(){
+  netGroup();
   for(const p of NET.players)netSend(p.conn,{...netRoster(),you:p.id});
   if(!NET.inMatch&&!NET.ended&&!INV)netLobby();
 }
@@ -2831,25 +2863,24 @@ function netLobby(){
   const at=document.activeElement&&document.activeElement.textContent,waiting=n.host?Object.values(n.invited).map(v=>esc(v.name)):[];
   screen(n.host?'Your party':`${esc(n.leader)}'s party`,`${info.comp?'<b>Competitive</b> · ':''}Mode: <b>${info.custom?RULES.mode[1][customRules().mode]&&(n.host?RULES.mode[1][customRules().mode]:'Host rules'):info.chaos?'Chaosball':VNAME[info.gm]||'Normal'}</b>${info.auto?' · auto-start':''}${info.custom?' · <b>Custom rules</b>':''} · ${(info.len||120)/60|0} min · ${info.best>1?'Best of '+(info.best|0):'Single game'}<br>${boardHTML(info.board)}<span style="color:#8fc0ff">Blue:</span> ${side(0)}<br><span style="color:#ffb08f">Orange:</span> ${side(1)}<br>
    ${waiting.length?`Invite sent to <b>${waiting.join('</b>, <b>')}</b>…<br>`:''}<small>${n.host?'Keep this tab open: your computer runs the match.':info.inMatch?'A match is being played. You will be in the next one.':'Waiting for the party leader to start…'}<br>On your own screen your team is always shown in blue.</small>`,
-   [...(n.host?[['Start match',netStartHost],['Invite a friend',inviteScreen],[`Playlist: ${n.comp?'Competitive':'Casual'} ↻`,()=>{n.comp=!n.comp;if(n.comp){n.chaos=n.custom=false;n.size=Math.min(3,n.size)}netLobbyChanged()}],[`Mode: ${n.chaos?'Chaosball':VNAME[n.gm]||'Normal'} ↻`,()=>{const k=['','chaos','hs','bc'],nx=k[(k.indexOf(n.chaos?'chaos':n.gm||'')+1)%4];n.chaos=nx=='chaos';n.gm=n.chaos?'':nx;netLobbyChanged()}],[`Auto-start when all ready: ${n.auto?'On':'Off'}`,()=>{n.auto=!n.auto;netLobbyChanged()}],[`Team size: ${n.size}v${n.size} ↻`,()=>{n.size=n.size%4+1;netLobbyChanged()}],
+   [...(n.host?[['Start match',netStartHost],['Invite a friend',inviteScreen],[`Playlist: ${n.comp?'Competitive':'Casual'} ↻`,()=>{n.comp=!n.comp;if(n.comp){n.chaos=n.custom=false}netLobbyChanged()}],[`Mode: ${n.chaos?'Chaosball':VNAME[n.gm]||'Normal'} ↻`,()=>{const k=['','chaos','hs','bc'],nx=k[(k.indexOf(n.chaos?'chaos':n.gm||'')+1)%4];n.chaos=nx=='chaos';n.gm=n.chaos?'':nx;netLobbyChanged()}],[`Auto-start when all ready: ${n.auto?'On':'Off'}`,()=>{n.auto=!n.auto;netLobbyChanged()}],[`Team size: ${n.size}v${n.size} ↻`,()=>{n.size=n.size%4+1;netLobbyChanged()}],
       [`Custom rules: ${n.custom?'On':'Off'}`,()=>{n.custom=!n.custom;if(n.custom)n.size=customRules().size+1;netLobbyChanged()}],['Edit custom rules',()=>customMenu()],
       [`Match length: ${n.len/60} min ↻`,()=>{n.len={60:120,120:180,180:300,300:60}[n.len];netLobbyChanged()}],
       [`Series: ${n.best>1?'best of '+n.best:'single game'} ↻`,()=>{n.best={1:3,3:5,5:1}[n.best];n.wins=[0,0];netLobbyChanged()}],
-      ['Tournaments',tourMenu],['Copy invite link',netCopyLink],['Shuffle teams',()=>{const l=shuffle([...n.players]);l.forEach((p,i)=>p.team=i%2);n.wins=[0,0];netLobbyChanged()}],
+      ['Tournaments',tourMenu],['Copy invite link',netCopyLink],[`Party: ${n.together!==false?'Same team':'Split teams'} ↻`,()=>{n.together=n.together===false;if(!n.together)n.players.forEach((p,i)=>p.team=i%2);netLobbyChanged()}],['Shuffle teams',()=>{n.together=false;const l=shuffle([...n.players]);l.forEach((p,i)=>p.team=i%2);n.wins=[0,0];netLobbyChanged()}],
       ...n.players.slice(1).map(p=>[`Remove ${p.name}`,()=>{(n.banned||(n.banned=[])).push(netKey(p.name));netSend(p.conn,{t:'bye',why:'The party leader removed you.'});setTimeout(()=>netDrop(p),200)}])]:[]),
     ...(n.host?[]:[['Ready / not ready',()=>netSend(n.conn,{t:'ready'})]]),
-     ['Switch team',()=>{if(n.host){const p=n.players[0],t=p.team^1;if(n.players.filter(q=>q.team==t).length<4){p.team=t;netLobbyChanged()}}else netSend(n.conn,{t:'team'})}],
-    ['Leave party',()=>{if(!n.host)netSend(n.conn,{t:'bye'});netClose();menu()}]]);
+     ['Switch team',()=>{if(n.host){const p=n.players[0],t=p.team^1;if(n.players.filter(q=>q.team==t).length<4){n.together=false;p.team=t;netLobbyChanged()}}else netSend(n.conn,{t:'team'})}],
+    ['Main menu (stay in party)',menu],['Leave party',()=>{if(!n.host)netSend(n.conn,{t:'bye'});netClose();menu()}]]);
   const again=[...$('msg').querySelectorAll('button')].find(b=>b.textContent==at);if(again)again.focus();else focusFirst();
 }
 
 /* match start, on both sides */
 function netStartHost(){
-  const n=NET,cup=n.tg&&save.tour,size=cup?cup.n:netSize();if(cup)for(const p of n.players)p.team=0;
+  netGroup();const n=NET,cup=n.tg&&save.tour,size=cup?cup.n:netSize();if(cup)for(const p of n.players)p.team=0;
   if(!cup&&n.comp){if(n.players.length<2)return toast('Invite at least one friend for competitive');
     if(n.chaos||n.custom)return toast('Competitive has no Chaosball or custom rules');
-    if(n.gm&&(size<2||size>3))return toast(VNAME[n.gm]+' competitive is 2v2 or 3v3');
-    if(size>3)return toast('Competitive goes up to 3v3')}
+    if(n.gm&&(size<2||size>3))return toast(VNAME[n.gm]+' competitive is 2v2 or 3v3');}
   const comp=!cup&&!!n.comp;n.size=size;
   const seats=Array(size*2).fill(null);
   for(const t of[0,1])n.players.filter(p=>p.team==t).forEach((p,i)=>p.slot=i*2+t);
@@ -3204,11 +3235,11 @@ R.setAnimationLoop(now=>{
    speed=me.flame.visible?Math.min(1,Math.max(0,(me.v.length()-25)/20)):0;fov=70+speed*12;
   }
  }else{
-  const home=$('msg').classList.contains('home'),a=home?-.75+Math.sin(clock*.15)*.18+Math.PI:clock*.22,pals=home?lobbyPals().length:0;
+  const home=$('msg').classList.contains('home'),a=home?-.75+Math.sin(clock*.15)*.18+Math.PI:clock*.22,crew=home?homeCrew():[],pals=crew.length;
   // partymates park either side of you on the main menu; back the camera off so they fit
-  const wide=pals?Math.max(1,(pals>1?1.5:1.15)/C.aspect):1,r=home?(9.5+pals*3)*Math.min(wide,2.6):10.5,base=-.75+Math.PI;
-  [mate,mate2].forEach((c,i)=>{const on=home&&i<pals;if(on){const d=i?4.8:-4.8;c.p.set(me.p.x-Math.cos(base)*d,me.p.y,me.p.z+Math.sin(base)*d);c.g.quaternion.copy(me.g.quaternion)}if(home||!pals)c.g.visible=on});if(home)mate3.g.visible=false;
-    C.position.set(me.p.x+Math.sin(a)*r,home?3+(r-9.5)*.22:4.2,me.p.z+Math.cos(a)*r);const mid=pals==1?2.4:0,mx=Math.cos(base)*mid,mz=-Math.sin(base)*mid;C.position.x+=mx;C.position.z+=mz;C.lookAt(me.p.x+mx,home?1.2:1.4,me.p.z+mz);fov=55;
+  const wide=pals?Math.max(1,(pals>2?1.9:pals>1?1.5:1.15)/C.aspect):1,r=home?(9.5+pals*3)*Math.min(wide,2.6):10.5,base=-.75+Math.PI;
+  [mate,mate2,mate3].forEach((c,i)=>{const on=home&&i<pals;if(on){const d=[-4.8,4.8,-9.6][i],q=crew[i],key=q.name+'|'+q.car;if(c.pk!==key){c.pk=key;nameTag(c,q.name,'#9cc8ff');dressBot(c,q.car);c.flame.visible=false}c.p.set(me.p.x-Math.cos(base)*d,me.p.y,me.p.z+Math.sin(base)*d);c.g.quaternion.copy(me.g.quaternion)}if(home)c.g.visible=on;else{c.pk=null;if(!pals&&!run&&i<2)c.g.visible=false}});
+    C.position.set(me.p.x+Math.sin(a)*r,home?3+(r-9.5)*.22:4.2,me.p.z+Math.cos(a)*r);const mid=pals%2?2.4:0,mx=Math.cos(base)*mid,mz=-Math.sin(base)*mid;C.position.x+=mx;C.position.z+=mz;C.lookAt(me.p.x+mx,home?1.2:1.4,me.p.z+mz);fov=55;
     C.setViewOffset(innerWidth,innerHeight,innerWidth<760?0:home?innerWidth*(pals?-.22:.04):-innerWidth*.2,home?-innerHeight*(innerWidth<760?.28:.04):0,innerWidth,innerHeight);
  }
  C.fov+=(fov-C.fov)*Math.min(1,dt*6);C.updateProjectionMatrix();
