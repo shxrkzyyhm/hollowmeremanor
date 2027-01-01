@@ -693,6 +693,14 @@ function boom(at,col,style='classic',tint='Team',size='Normal',pts=0){
     const to=mid.clone().add(V((x-128)/15*z*(at.z>0?-1:1),(128-y)/15*z,0));
     fx.push({m,life:3.2,g:0,drag:5,z:1.4*z,v:to.sub(at).multiplyScalar(5)})}}
  }
+ else if(style=='boom2027'){
+  const mid=V(Math.max(-G+14,Math.min(G-14,at.x)),11,Math.sign(at.z)*(L-5)),d=yearArt.getContext('2d').getImageData(0,0,512,205).data;shake=1.2;glow(at,0xffc21e,45);
+  for(let y=5;y<205;y+=10)for(let x=5;x<512;x+=10){const i=(y*512+x)*4;if(d[i+3]<128)continue;
+    const m=new T.Mesh(bit,new T.MeshBasicMaterial({color:new T.Color(d[i]/255,d[i+1]/255,d[i+2]/255).convertSRGBToLinear().multiplyScalar(2)}));m.position.copy(at);S.add(m);
+    const to=mid.clone().add(V((x-256)/18*(at.z>0?-1:1),(102-y)/18,0));
+    fx.push({m,life:3.2,g:0,drag:5,z:1.5,v:to.sub(at).multiplyScalar(5)})}
+  const hues=[0xffc21e,0xff3fa4,0x3fc8ff,0x8cff2b,0xffffff];
+  for(let k=0;k<12;k++)after(k*.22,()=>{const o=at.clone().add(V(rnd(20,-20),rnd(24,10),at.z>0?-rnd(16,6):rnd(16,6))),c=hues[k%hues.length];sparks(90,o,c,40);glow(o,c,18)})}
  else if(style=='fireworks')for(let k=0;k<7;k++)after(k*.25,()=>burst(at.clone().add(V(rnd(16,-16),rnd(18,2),at.z>0?-rnd(14,3):rnd(14,3))),60));
  else if(style=='confetti'){const c=tint=='Team'?()=>RAIN[Math.random()*6|0]:pick;bits(450,at,10,55,3.5,9,1.4,true,c);glow(at,pick(),20)}
  else if(style=='blackhole'){const c=pick(),m=new T.Mesh(orb,new T.MeshBasicMaterial({color:0x000000}));m.position.copy(at);S.add(m);fx.push({m,life:1,hole:4*z});
@@ -1000,7 +1008,7 @@ for(const id in CUSTOM){const build=CUSTOM[id];CUSTOM[id]=(g,paint)=>{build(g,pa
   b(1.9,.07,.3,0,-.55,2.3,trim);for(const x of[-.6,.6])mesh(new T.CylinderGeometry(.11,.13,.35,14),chrome,x,-.4,-2.35,g).rotation.x=Math.PI/2}}
 /* ---------- shop and garage ---------- */
 const ITEMS=[['blue','paint','Blue paint',0,0x2f6bff],['lime','paint','Lime paint',50,0x9be22d],['pink','paint','Pink paint',75,0xff4fa3],['black','paint','Midnight paint',100,0x23232e],['gold','paint','Gold paint',300,0xf2b705],['none','hat','No topper',0],['cone','hat','Traffic cone',100],['spoiler','hat','Spoiler',150],['crown','hat','Crown',400],['classic','boom','Classic explosion',0],['fireworks','boom','Fireworks explosion',150],['confetti','boom','Confetti explosion',200],['blackhole','boom','Black hole explosion',400],['supernova','boom','Supernova explosion',600],['bfire','trail','Flame boost',0,0xff6a10,0xfff0a0],['bice','trail','Ice boost',100,0x1f7bff,0xbff4ff],['btox','trail','Toxic boost',150,0x35d81c,0xeaff70],['bplasma','trail','Plasma boost',250,0x9a2cff,0xff9cf0],['brain','trail','Rainbow boost',400,-1,0xffffff],['bsunset','trail','Sunset boost',150,0xff3d6e,0xffc93c],['bocean','trail','Ocean boost',150,0x0068b8,0x45ffe0],['bbubblegum','trail','Bubblegum boost',200,0xff3fc0,0xffd0f0],['bgold','trail','Gold rush boost',300,0xffa800,0xfff3a0],['bcrimson','trail','Crimson boost',200,0xe0001a,0xff8a70],['bmint','trail','Mint boost',100,0x00c27a,0xd8fff0],['bgalaxy','trail','Galaxy boost',350,0x5a2bff,0x4fd8ff],['bfrost','trail','Frostbite boost',250,0x7fd4ff,0xffffff],['cracker','car','Cracker',0],['ace','car','Ace',700],['ripper','car','The Ripper',700],['bsnova','boom','Black supernova explosion',0],['blime','trail','Lime ice boost',0,0x63d60f,0xe4ffb0],['champred','paint','Champion red paint',0,0xd10f1f],['ppaint','paint','Pass purple paint',0,0x6b1fd1],['racer','car','Racer',350],['wedge','car','Wedge',250],['monster','car','Monster truck',500],['titan','car','Titan',0],['comet','car','Comet',300],['lsnova','boom','Lime supernova explosion',0],['bcobalt','trail','Cobalt blue fire boost',0,0x0047ff,0x7fc4ff],['pickup','car','Pickup',250],['bus','car','Party bus',350],['bubble','car','Bubble',200],['bolt','car','Dragster',0],['tank','car','Tank',0],['royal','car','Royal limo',0],['storm','boom','Lightning storm explosion',0],['volcano','boom','Volcano explosion',0],['shurokan','car','Shurokan',300],['std','car','Standard car',0],['sky','car','Skyhawk',500],['bru','car','Bruiser',0],['maul','car','The Mauler',200],['cheetah','car','Cheetah',400],['star','car','Starhitter',600],['model3','car','Volt',500],['jesko','car','Vortex',800],['note','car','Note',350],['handlebar','car','Handlebar',500],['dart','car','Dart',200],['hauler','car','Hauler',450],['camper','car','Camper',250],['buggy','car','Sand Flea',0],['nodecal','decal','No decal',0],['stripes','decal','Racing stripes decal',100],['flames','decal','Flames decal',200],['zigzag','decal','Lightning decal',200],['checks','decal','Chequered decal',150],['stars','decal','Stars decal',250],['tiger','decal','Tiger decal',300],
-['sleigh','car','Santa sleigh',0],['ginger','car','Gingerbread truck',0],['snowfall','decal','Snowfall decal',0],['holly','paint','Holly red paint',0,0xc4041f],['santa','boom','Santa explosion',0],['firetruck','car','Fire engine',0],['hotrod','car','Hot rod',0],['tractor','car','Tractor',0],['rocket','car','Rocket car',0],['rankdecal','decal','Rank decal',0],['rankboom','boom','Rank explosion',0]];
+['sleigh','car','Santa sleigh',0],['ginger','car','Gingerbread truck',0],['snowfall','decal','Snowfall decal',0],['holly','paint','Holly red paint',0,0xc4041f],['santa','boom','Santa explosion',0],['firetruck','car','Fire engine',0],['hotrod','car','Hot rod',0],['tractor','car','Tractor',0],['rocket','car','Rocket car',0],['rankdecal','decal','Rank decal',0],['rankboom','boom','Rank explosion',0],['y2027','decal','2027 decal',0],['boom2027','boom','2027 fireworks explosion',0]];
 ITEMS.push(...['Bronze','Silver','Gold','Platinum','Diamond','Champion','Turbo Champion','Turbo Legend','Turbo Immortal'].map((n,i)=>['wrap'+i,'decal',n+' full wrap',0]),
   ...[['monster','Monster truck'],['formula','Formula racer'],['police','Police cruiser'],['icecream','Ice cream van'],['hover','Hover racer']].map(([id,n])=>[id,'car',n,0]));
 let save={name:'',coins:100,own:['blue','none'],paint:'blue',hat:'none',car:'std',boom:'classic',trail:'bfire',decal:'nodecal',accent:'aauto',tint:'Team',bsize:'Normal'};
@@ -1016,14 +1024,18 @@ if(!save.starters){save.starters=1;save.own=save.own.filter(id=>!['dart','hauler
 function earn(n){save.coins+=n;keep()}
 let hat,hawk;
 for(const id of['firetruck','hotrod','tractor','rocket'])if(!save.own.includes(id))save.own.push(id);
-const DECALS=['nodecal','stripes','flames','zigzag','checks','stars','tiger','snowfall','rankdecal'];
-const decalU={dType:{value:0},dInv:{value:new T.Matrix4()},rCol:{value:new T.Color()},rTop:{value:0},rMap:{value:null}};
+const DECALS=['nodecal','stripes','flames','zigzag','checks','stars','tiger','snowfall','rankdecal','y2027'];
+// "2027" in gold, used by the New Year decal and goal explosion
+const yearArt=document.createElement('canvas');yearArt.width=512;yearArt.height=205;
+{const x=yearArt.getContext('2d');x.font='italic 900 180px system-ui,sans-serif';x.textAlign='center';x.textBaseline='middle';x.lineJoin='round';
+  x.lineWidth=14;x.strokeStyle='#fff';x.strokeText('2027',250,110,470);x.fillStyle='#ffc21e';x.fillText('2027',250,110,470)}
+const decalU={dType:{value:0},dInv:{value:new T.Matrix4()},rCol:{value:new T.Color()},rTop:{value:0},rMap:{value:null},yMap:{value:new T.CanvasTexture(yearArt)}};
 // the rank logo, drawn once for the car wrap and the rank goal explosion
 const rankArt=document.createElement('canvas');rankArt.width=rankArt.height=256;
 const rankTex=new T.CanvasTexture(rankArt);decalU.rMap.value=rankTex;let rankDrawn='',rankReady=false;
 me.paint.material.onBeforeCompile=sh=>{Object.assign(sh.uniforms,decalU);
  sh.vertexShader='uniform mat4 dInv;varying vec3 vD,vDN;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvD=(dInv*modelMatrix*vec4(transformed,1.)).xyz;vDN=mat3(dInv*modelMatrix)*objectNormal;');
- sh.fragmentShader=`uniform float dType,rTop;uniform vec3 rCol;uniform sampler2D rMap;varying vec3 vD,vDN;
+ sh.fragmentShader=`uniform float dType,rTop;uniform vec3 rCol;uniform sampler2D rMap,yMap;varying vec3 vD,vDN;
 float tri(float x){return abs(fract(x)-.5)*4.-1.;}
 void decal(inout vec3 col){
  vec3 p=vD,n=abs(normalize(vDN));
@@ -1039,6 +1051,12 @@ void decal(inout vec3 col){
  else if(dType<7.5){float arm=abs(sin(a*3.))*r;
   if((r<.4&&arm<.045)||r<.1||(abs(r-.25)<.035&&arm<.12))col=white;
   if(p.y<-.12&&p.y>-.4)col=fract((p.z+p.y+p.x)*2.2)<.5?red:white;}
+ else if(dType>8.5){col=vec3(.006,.008,.045);
+  if(r<mix(.16,.05,abs(mod(a+.31,1.2566)-.6283)/.6283)&&mod(floor(g.x)+floor(g.y)*2.,3.)<.5)col=yellow;
+  vec2 u=vec2(9.);
+  if(n.x>max(n.y,n.z))u=vec2(-sign(p.x)*(p.z+.1)/2.1,(p.y+.05)/.84)+.5;
+  else if(n.y>n.z&&p.y>-.1)u=vec2(-p.x/1.6,(p.z-1.35)/.64)+.5;
+  if(u.x>0.&&u.x<1.&&u.y>0.&&u.y<1.){vec4 t=texture2D(yMap,u);col=mix(col,pow(t.rgb,vec3(2.2)),t.a);}}
  else if(rTop<.5){float x=abs(p.x);if((x>.12&&x<.38)||(n.x>.6&&p.y>-.3&&p.y<-.08))col=rCol;}
  else{col=p.y<-.12?rCol*.22:rCol;if(abs(p.y+.09)<.03||abs(abs(p.x)-.52)<.03)col=vec3(.85);
   vec2 u=vec2(9.);
@@ -1843,7 +1861,7 @@ function menu(){chaos=false;netClose();clearRules();watching=false;sv.style.disp
     ${row('settings','Settings','Graphics, textures and keybinds.')}
     <p id="info">Casual, competitive, tournaments and more.</p>
   </nav>
-  <button class="newstab" data-act="news" data-info="The Christmas bundle and your ranks.">NEWS <i>!</i></button>
+  <button class="newstab" data-act="news" data-info="The New Year pack and your ranks.">NEWS <i>!</i></button>
   <footer><button data-act="profile" data-info="Your profile."><span class="av" style="border-color:${myColor()}">${esc(who()[0].toUpperCase())}</span><span><b>${esc(who())}</b>${titleHTML()}<small>${placing()?'':badge(tierOf(RK().pts),'1em',divOf(RK().pts))+' '}${myRank()} · 🪙 ${save.coins}</small><small>2v2 ${shortRank(2)} · 3v3 ${shortRank(3)} · 4v4 ${shortRank(4)}</small><small>View profile</small></span></button></footer>`;
   const acts={profile:profileScreen,news:newsScreen,name:askName,shop:()=>list(true),garage:()=>list(false),settings,party:partyScreen,clan:clanScreen,casual:play,casual4:()=>play('casual4'),four:()=>{teamMode=4;lobby()},free:()=>play('free'),chal:challengeScreen,two:()=>{teamMode=2;lobby()},three:()=>{teamMode=3;lobby()},casual3:()=>play('party3'),friends:friendsScreen,leaders:leaderScreen,pass:passScreen,tour:tourMenu,ranked:lobby,how,
     play:playMenu,online:onlineMenu};
@@ -1903,19 +1921,19 @@ function playMenu(){
   m.querySelector('.tile').setAttribute('data-first','');m.scrollTop=0;focusFirst()}
 // the news fills the screen when opened and folds away again with Back
 function newsScreen(){
-  const owned=BUNDLES[0]&&BUNDLES.find(x=>x[0].startsWith('Merry')),got=owned[2].every(id=>save.own.includes(id));
-  const was=[save.paint,save.decal];save.paint='holly';save.decal='snowfall';const pic=snapshot('sleigh');[save.paint,save.decal]=was;dress();
+  const owned=BUNDLES[0]&&BUNDLES.find(x=>x[0].startsWith('Happy')),got=owned[2].every(id=>save.own.includes(id));
+  const was=[save.paint,save.decal];save.decal='y2027';const pic=snapshot('std');[save.paint,save.decal]=was;dress();
   const cars=ITEMS.filter(i=>i[1]=='car'),mine=cars.filter(i=>save.own.includes(i[0])).length;
   const rank=(m,act)=>{const r=save[rankKey(m)],p=r.placed<PLACE;
     return`<button class="card" data-act="${act}"><span class="rank" style="color:${p?'#9fb4d0':TIERC[tierOf(r.pts)]}">${p?'?':badge(tierOf(r.pts),'1em',divOf(r.pts))}</span><b>Ranked ${m}v${m}</b><small>${p?'Placements '+r.placed+' / '+PLACE:rankName(r.pts)}</small></button>`};
   const m=$('msg');show('');m.className='h menu news';
   m.innerHTML=`<div class="newsbar"><h1>News</h1><button data-act="close">Back</button></div>
   <div class="newsgrid">
-    <button class="card wide" data-act="xmas"><img alt="" src="${pic}"><b>🎄 Merry Christmas bundle</b><small>${got?'It is in your garage now':'Sleigh, Gingerbread truck, decal, paint and Santa explosion · 🪙 '+owned[1]}</small></button>
+    <button class="card wide" data-act="newyear"><img alt="" src="${pic}"><b>🎆 Happy New Year pack</b><small>${got?'It is in your garage now':'2027 decal and 2027 fireworks explosion · 🪙 '+owned[1]}</small></button>
     ${rank(1,'one')}${rank(2,'two')}${rank(3,'three')}${rank(4,'four')}
     <button class="card wide" data-act="garage"><b style="padding-top:10px">Garage</b><small>${mine} of ${cars.length} cars</small></button>
   </div>`;
-  const acts={close:menu,xmas:()=>{shopTab='bundles';list(true)},garage:()=>list(false),one:()=>{teamMode=1;lobby()},two:()=>{teamMode=2;lobby()},three:()=>{teamMode=3;lobby()},four:()=>{teamMode=4;lobby()}};
+  const acts={close:menu,newyear:()=>{shopTab='bundles';list(true)},garage:()=>list(false),one:()=>{teamMode=1;lobby()},two:()=>{teamMode=2;lobby()},three:()=>{teamMode=3;lobby()},four:()=>{teamMode=4;lobby()}};
   for(const e of m.querySelectorAll('button'))e.onclick=()=>acts[e.dataset.act]();
   m.scrollTop=0;m.querySelector('[data-act=close]').focus()}
 function askName(){
@@ -1927,15 +1945,15 @@ function how(){screen('How to play','Score in the orange goal.'+help(),[['Back',
 // everything with a price costs half as much again
 for(const i of ITEMS)if(i[3]>0)i[3]=Math.round(i[3]*.15)*10;
 // name, price, items, car shown, what gets equipped
-const BUNDLES=[['Season 1 bundle',4500,['comet','ripper','lsnova','bcobalt','black','lime'],'ripper',{car:'ripper',boom:'lsnova',trail:'bcobalt',paint:'black'}],
- ['Merry Christmas bundle',3750,['sleigh','ginger','snowfall','holly','santa'],'sleigh',{car:'sleigh',decal:'snowfall',paint:'holly',boom:'santa'}],
+const BUNDLES=[['Happy New Year pack',500,['y2027','boom2027'],'std',{decal:'y2027',boom:'boom2027'}],
+ ['Season 1 bundle',4500,['comet','ripper','lsnova','bcobalt','black','lime'],'ripper',{car:'ripper',boom:'lsnova',trail:'bcobalt',paint:'black'}],
  ['Winter bundle',3000,['cheetah','bsnova','blime','black'],'cheetah',{car:'cheetah',boom:'bsnova',trail:'blime',paint:'black'}],
  ['Street patrol bundle',1300,['police','taxi','black','bcrimson'],'police',{car:'police',paint:'black',trail:'bcrimson'}],
  ['Deep sea bundle',950,['shark','bocean','bmint'],'shark',{car:'shark',paint:'blue',trail:'bocean'}],
  ['Alien invasion bundle',1700,['ufo','bgalaxy','blackhole','lime'],'ufo',{car:'ufo',paint:'lime',trail:'bgalaxy',boom:'blackhole'}],
  ['Sweet treats bundle',1050,['icecream','bbubblegum','confetti','pink'],'icecream',{car:'icecream',paint:'pink',trail:'bbubblegum',boom:'confetti'}],
  ['High roller bundle',1400,['wedge','bgold','crown','gold'],'wedge',{car:'wedge',paint:'gold',trail:'bgold',hat:'crown'}]];
-const TABS=[['car','Body'],['paint','Paint'],['accent','Accent'],['hat','Topper'],['decal','Decal'],['trail','Boost'],['boom','Goal explosion']],ICON={hat:{none:'∅',cone:'🔶',spoiler:'🏎️',crown:'👑'},boom:{classic:'💥',fireworks:'🎆',confetti:'🎊',blackhole:'🌀',supernova:'🌟',bsnova:'🌑',lsnova:'💚',storm:'⚡',volcano:'🌋',santa:'🎅',rankboom:'🏅'}},shots={};
+const TABS=[['car','Body'],['paint','Paint'],['accent','Accent'],['hat','Topper'],['decal','Decal'],['trail','Boost'],['boom','Goal explosion']],ICON={hat:{none:'∅',cone:'🔶',spoiler:'🏎️',crown:'👑'},boom:{classic:'💥',fireworks:'🎆',confetti:'🎊',blackhole:'🌀',supernova:'🌟',bsnova:'🌑',lsnova:'💚',storm:'⚡',volcano:'🌋',santa:'🎅',rankboom:'🏅',boom2027:'🎇'}},shots={};
 let shopTab='daily';
 // the daily shop: 2 cars, 4 boosts and 1 goal explosion, picked fresh each day
 const DAILY={car:2,trail:4,boom:1};
@@ -1969,9 +1987,9 @@ function list(shop){
  const back=document.createElement('button');back.textContent='Back';back.onclick=menu;
  if(bundles){for(const[title,cost,ids,shown,wear]of BUNDLES){const need=ids.filter(id=>!save.own.includes(id));
   // picture the car in the bundle's own paint and decal
-  const e=document.createElement('button'),was=[save.paint,save.decal];save.paint=wear.paint;save.decal=wear.decal||'nodecal';const pic=art('car',shown);[save.paint,save.decal]=was;dress();
+  const e=document.createElement('button'),was=[save.paint,save.decal];save.paint=wear.paint||save.paint;save.decal=wear.decal||'nodecal';const pic=art('car',shown);[save.paint,save.decal]=was;dress();
   e.className='feat bundle';e.disabled=!need.length||save.coins<cost;
-  e.innerHTML=pic+`<span class="txt"><em>${title.includes('Christmas')?'🎄 Festive bundle':/Season|Winter/.test(title)?'Season bundle':'Bundle'}</em><b>${title}</b><small>${ids.map(id=>(save.own.includes(id)?'✓ ':'')+ITEMS.find(i=>i[0]==id)[2]).join('<br>')}</small><strong>${need.length?'🪙 '+cost:'Owned'}</strong></span>`;
+  e.innerHTML=pic+`<span class="txt"><em>${title.includes('New Year')?'🎆 New Year 2027':/Season|Winter/.test(title)?'Season bundle':'Bundle'}</em><b>${title}</b><small>${ids.map(id=>(save.own.includes(id)?'✓ ':'')+ITEMS.find(i=>i[0]==id)[2]).join('<br>')}</small><strong>${need.length?'🪙 '+cost:'Owned'}</strong></span>`;
   e.onclick=()=>{save.coins-=cost;save.own.push(...need);Object.assign(save,wear);keep();dress();list(true)};grid.append(e)}
   m.append(back);return}
  // paints, toppers and decals are always on sale under Extras
