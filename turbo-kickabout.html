@@ -104,6 +104,12 @@ button:focus{outline:4px solid #fff;outline-offset:2px}
 #pd .prow{flex-wrap:wrap}
 #pd .prow span{flex-basis:100%}
 #pd p{margin:8px 0 2px}
+#pd .bar{display:flex;justify-content:space-between;align-items:center}
+#pd .tabs3{display:flex;gap:4px;margin:4px 0 8px}#msg.menu.home #pd .tabs3 button{flex:1;margin:0;padding:10px 4px}
+#pd .who{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:6px 0;border-bottom:1px solid #ffffff1a}
+#pd .who span{flex:1;min-width:110px;overflow-wrap:anywhere}#pd .who small{display:block;opacity:.65}
+#msg.menu.home #pd .who button{margin:0;padding:6px 9px}
+#msg.menu.home #pd button.go{border-color:#6db4ff;font-weight:700}
 #pd input{font:inherit;width:100%;box-sizing:border-box;margin:6px 0;padding:8px 10px;border:2px solid #6db4ff;border-radius:4px;background:#0a1424;color:#fff;user-select:text;-webkit-user-select:text}
 .plist{width:min(520px,100%);margin-top:10px;flex:none;text-align:left}
 #fs{font:inherit;width:100%;padding:8px 12px;margin-bottom:6px;border:2px solid #6db4ff;border-radius:4px;background:#0a1424;color:#fff;user-select:text;-webkit-user-select:text}
@@ -2410,89 +2416,97 @@ function addPartyWin(){
 }
 function drawParty(){
   const box=$('pd');if(!box)return;
-  const n=NET,pals=lobbyPals().length;
-  $('pbtn').querySelector('b').textContent=INV||netReqs().length||save.requests.length?'!':(n?(n.host?n.players.length-1:1):pals)||'';
+  const n=NET,pals=lobbyPals().length,asks=netReqs().length+save.requests.length;
+  $('pbtn').querySelector('b').textContent=INV||asks?'!':(n?(n.host?n.players.length-1:1):pals)||'';
   $('pbtn').setAttribute('aria-expanded',partyWin.open);
   const cc=$('cc'),draftText=cc?cc.value:'';
   const old=$('fn')||$('pn'),typed=old&&old.value,held=box.contains(document.activeElement)&&document.activeElement,at=held&&(held.id||held.textContent),nth=held&&[...box.querySelectorAll('button')].filter(b=>b.textContent==held.textContent).indexOf(held),top=box.scrollTop;
   box.hidden=!partyWin.open;box.textContent='';
   if(!partyWin.open)return;
-  const add=html=>box.insertAdjacentHTML('beforeend',html);
-  const btn=(label,fn,cls,off)=>{const e=document.createElement('button');e.textContent=label;if(cls)e.className=cls;e.disabled=!!off;e.onclick=fn;box.append(e)};
-  const person=(name,note)=>add(`<p><b>${esc(name)}</b>${note?` <small>${note}</small>`:''}</p>`);
-  const tab=(id,label)=>btn(label,()=>{partyWin.tab=id;drawParty()},partyWin.tab==id?'sel':'');
-  add('<h2>Party</h2>');
-  btn('✕ Close',()=>{partyWin.open=false;drawParty();$('pbtn').focus()});
-  if(INV){add(`<h3>Invite</h3><p><b>${esc(INV.name)}</b> ${INV.duel?'challenges you to a 1v1.':'wants you in their party.'}</p>`);btn('Accept',netAccept);btn('Decline',netDecline)}
-  add('<br>');tab('offline','Offline (bots)');tab('online','Online');
-  if(partyWin.tab=='offline'){
-    if(n)add('<p>Leave your online party to play with bots.</p>');
-    else{
-      add(`<p>${pals?'In your party: <b>'+lobbyPals().map(esc).join('</b> and <b>')+'</b>':'Invite up to two teammates.'}</p>`);
-      if(pals)btn('Play with party',partyScreen);
-      if(save.requests.length){add('<h3>Friend requests</h3>');
-        for(const p of save.requests){person(p);btn('Accept',()=>{addFriend(p);drawParty()});btn('Decline',()=>{save.requests=save.requests.filter(x=>x!=p);keep();drawParty()})}}
-      if(save.friends.length){add('<h3>Challenge a friend</h3>');
-        for(const p of save.friends.filter(playerOf).slice(0,30)){person(p,vsText(p));btn('Challenge 1v1',()=>startDuel(p))}}
-      add('<h3>Players</h3>');
-      const inClan=p=>save.clan&&(save.clan.mate==p||save.clan.mate2==p);
-      playerList(box,()=>allNames().sort((a,b)=>lobbyPals().includes(b)-lobbyPals().includes(a)),p=>[
-        [lobbyPals().includes(p)?'Remove':'Invite',()=>{invite(p);parkPals();drawParty()}],
-        isFriend(p)?['Friend ✓',null,true]:save.sent[p]?['Request sent',null,true]:['Add friend',()=>{sendRequest(p);drawParty()}],
-        inClan(p)?['In clan ✓',null,true]:['Clan invite',()=>{
-          if(!save.clan){draft.mate=p;if(draft.mate2==p)draft.mate2=p=='PixelPete'?'FlipReset':'PixelPete';toast('Name your clan to invite '+p);return clanScreen()}
-          toast(p+' replaced '+save.clan.mate2+' as your 3v3 member');save.clan.mate2=p;keep();drawParty()}]],partyWin.list);
-    }
-  }else if(typeof Peer!='function')add('<p>Online play could not be loaded. Check your internet and reload the page.</p>');
-  else if(netKey(save.name).length<3){
-    add('<p>Choose the username your friends will invite you by.</p><input id="pn" maxlength="16" placeholder="Username" autocomplete="off" spellcheck="false" aria-label="Your username">');
-    btn('Go online',netSetName);
-  }else{
-    if(!save.online){save.online=1;keep()}
-    netGoOnline();
-    add(`<p>You are <b>${esc(save.name)}</b><br><span id="onl"></span><br><small>${save.away?'Appearing offline':save.pub?'Public profile':'Private profile'}</small></p>`);netStatus();
-    btn('Connectivity',connectScreen);
-    if(netReqs().length){add('<h3>Requests</h3>');
-      for(const r of netReqs()){person(r.name,r.kind=='clan'?`invites you to <b style="color:${r.col}">${esc(r.clan)}</b>`:'wants to be friends');btn('Accept',()=>netAnswer(r,true));btn('Decline',()=>netAnswer(r,false))}}
-    if(save.joined||clanMates().length){
-      add('<h3>Clan chat</h3>'+clanLog().map(l=>`<p><b>${esc(l.who)}</b> ${esc(l.text)}</p>`).join('')+'<input id="cc" maxlength="60" placeholder="Message your clan" aria-label="Message your clan" autocomplete="off">');
-      $('cc').value=draftText;$('cc').onkeydown=e=>{if(e.code=='Enter'){const t=e.target.value;e.target.value='';clanSay(t)}};
-      btn('Send to clan',()=>{const t=$('cc').value;$('cc').value='';clanSay(t)});
-      btn('Invite clan to party',()=>{for(const m of [...(save.joined?[save.joined.owner]:[]),...clanMates()])netInvite(m)},'',n&&!n.host);
-      if(save.joined)btn('Leave online clan',()=>{netTell(save.joined.owner,{kind:'clan-left'},()=>{});delete save.joined;keep();drawParty()});
-      for(const m of clanMates())btn('Remove '+m+' from clan',()=>{netTell(m,{kind:'clan-kick'},()=>{});save.netClanMates=clanMates().filter(x=>x!==m);keep();drawParty()});
-    }
-    const actions=name=>{
-      btn('Challenge 1v1',()=>netChallenge(name),'',n&&(!n.host||n.players.length>1));
-      btn('Invite to party',()=>netInvite(name),'',n&&!n.host);
-      if(has(netFriends(),name))btn('Friend ✓',null,'',true);else btn('Add friend',()=>netAsk(name,'friend'));
-      if(has(clanMates(),name))btn('In clan ✓',null,'',true);else btn('Clan invite',()=>netAsk(name,'clan'));
-    };
-    add(`<h3>Online now (${DIR.list.length})</h3>`);
-    if(!DIR.list.length)add('<p>No public players are online right now.</p>');
-    for(const name of DIR.list.slice(0,30)){person(name,has(netFriends(),name)?'★ friend':'');actions(name)}
-    const others=netFriends().filter(f=>!has(DIR.list,f));
-    if(others.length){add('<h3>Other friends</h3>');for(const name of others){person(name,'offline or private');actions(name)}}
-    if(save.joined)add(`<p>Your online clan: <b style="color:${save.joined.col}">${esc(save.joined.name)}</b> (led by ${esc(save.joined.owner)})</p>`);
-    if(clanMates().length)add(`<p>Online members of your clan: ${clanMates().map(esc).join(', ')}</p>`);
-    if(n&&!n.host){
-      const info=n.lobby;
-      add(`<h3>${esc(n.leader)}’s party</h3><p>${info?info.players.map(p=>esc(p.name)).join('<br>'):'Joining…'}</p><p>Waiting for the party leader to start.</p>`);
+  if(!['party','friends','clan'].includes(partyWin.tab))partyWin.tab='party';
+  let into=box;
+  const add=html=>into.insertAdjacentHTML('beforeend',html);
+  const btn=(label,fn,cls,off)=>{const e=document.createElement('button');e.textContent=label;if(cls)e.className=cls;e.disabled=!!off;e.onclick=fn;into.append(e);return e};
+  const group=cls=>{const d=document.createElement('div');d.className=cls;box.append(d);into=d};
+  // one line per person: name on the left, what you can do on the right
+  const who=(name,note,acts)=>{group('who');add(`<span><b>${esc(name)}</b>${note?`<small>${note}</small>`:''}</span>`);acts();into=box};
+  const head=t=>add(`<h3>${t}</h3>`);
+  group('bar');add('<h2>Social</h2>');btn('✕',()=>{partyWin.open=false;drawParty();$('pbtn').focus()}).setAttribute('aria-label','Close');
+  group('tabs3');for(const[id,label]of[['party','Party'],['friends','Friends'+(asks?` (${asks})`:'')],['clan','Clan']])btn(label,()=>{partyWin.tab=id;drawParty();box.scrollTop=0},partyWin.tab==id?'sel':'');
+  into=box;
+  if(INV){who(INV.name,INV.duel?'challenges you to a 1v1':'wants you in their party',()=>{btn('Accept',netAccept,'go');btn('Decline',netDecline)})}
+  const named=netKey(save.name).length>=3,online=typeof Peer=='function'&&named;
+  if(online){if(!save.online){save.online=1;keep()}netGoOnline()}
+  const needName=()=>{
+    if(typeof Peer!='function')return add('<p>Online play could not be loaded. Check your internet and reload the page.</p>');
+    add('<p>Choose the username your friends will invite you by.</p><input id="pn" maxlength="16" placeholder="Username" autocomplete="off" spellcheck="false" aria-label="Your username">');btn('Go online',netSetName,'go')};
+  const invite_=name=>btn('Invite',()=>netInvite(name),'go',n&&!n.host);
+  const duel=name=>btn('1v1',()=>netChallenge(name),'',n&&(!n.host||n.players.length>1));
+  if(partyWin.tab=='party'){
+    if(!online)needName();
+    else if(n&&!n.host){
+      head(`${esc(n.leader)}’s party`);const info=n.lobby;add(`<p>${info?info.players.map(p=>esc(p.name)).join('<br>'):'Joining…'}</p><p>Waiting for the party leader to start.</p>`);
     }else{
-      if(n){
-        add(`<h3>In your party</h3><p>${n.players.map(p=>esc(p.name)).join('<br>')}</p>`);
-        const waiting=Object.values(n.invited).map(v=>esc(v.name));
-        if(waiting.length)add(`<p>Invite sent to <b>${waiting.join('</b>, <b>')}</b>…</p>`);
-        btn('Start match',netStartHost);
-        btn('Teams and mode',()=>{$('msg').className='h menu';netLobby()});
+      if(n&&(n.players.length>1||Object.keys(n.invited).length)){
+        head('In your party');add(`<p>${n.players.map(p=>esc(p.name)).join('<br>')}</p>`);
+        const waiting=Object.values(n.invited).map(v=>esc(v.name));if(waiting.length)add(`<p><small>Invite sent to ${waiting.join(', ')}…</small></p>`);
+        btn('Start match',netStartHost,'go');btn('Teams and mode',()=>{$('msg').className='h menu';netLobby()});
       }
-      add('<h3>Invite a friend</h3><input id="fn" maxlength="16" placeholder="Friend’s username" autocomplete="off" spellcheck="false" aria-label="Friend’s username">');
-      btn('Send invite',()=>netInvite($('fn').value));
-      btn('Invite to clan',()=>{const v=$('fn').value;if(netKey(v).length<3)return toast('Type your friend\'s username');netAsk(netName(v),'clan')});
-      for(const r of save.recent||[])btn(`Invite ${r}`,()=>netInvite(r));
-      add('<br>');btn('Reconnect',()=>{netGoOffline();drawParty()});
+      head('Invite by username');add('<input id="fn" maxlength="16" placeholder="Friend’s username" autocomplete="off" spellcheck="false" aria-label="Friend’s username">');
+      btn('Invite to party',()=>netInvite($('fn').value),'go');
+      btn('Add friend',()=>{const v=$('fn').value;if(netKey(v).length<3)return toast('Type your friend\'s username');netAsk(netName(v),'friend')});
+      const quick=[...netFriends().filter(f=>has(DIR.list,f)),...(save.recent||[]).filter(r=>!has(netFriends(),r)||!has(DIR.list,r))].slice(0,8);
+      if(quick.length){head('Quick invite');for(const x of quick)who(x,has(DIR.list,x)?'online':'recent',()=>invite_(x))}
     }
-    if(n)btn('Leave party',()=>{if(!n.host)netSend(n.conn,{t:'bye'});netClose();menu()});
+    if(n){add('<br>');btn('Leave party',()=>{if(!n.host)netSend(n.conn,{t:'bye'});netClose();menu()})}
+    else{head('Bot teammates');add(`<p>${pals?lobbyPals().map(esc).join(' and '):'None yet. Pick them under Friends, then Bots.'}</p>`);if(pals)btn('Play with bots',partyScreen)}
+  }else if(partyWin.tab=='friends'){
+    const bots=partyWin.bots;
+    group('tabs3');btn('Real players',()=>{partyWin.bots=false;drawParty()},bots?'':'sel');btn('Bots',()=>{partyWin.bots=true;drawParty()},bots?'sel':'');into=box;
+    if(bots){
+      if(save.requests.length){head('Friend requests');for(const x of save.requests)who(x,'',()=>{btn('Accept',()=>{addFriend(x);drawParty()},'go');btn('Decline',()=>{save.requests=save.requests.filter(y=>y!=x);keep();drawParty()})})}
+      if(n)add('<p>Leave your online party to play with bots.</p>');
+      else{head('Players');const inClan=x=>save.clan&&(save.clan.mate==x||save.clan.mate2==x);
+        playerList(box,()=>allNames().sort((a,b)=>isFriend(b)?isFriend(a)?0:1:isFriend(a)?-1:0),x=>[
+          [lobbyPals().includes(x)?'Remove':'Invite',()=>{invite(x);parkPals();drawParty()}],['1v1',()=>startDuel(x)],
+          isFriend(x)?['Friend ✓',null,true]:save.sent[x]?['Request sent',null,true]:['Add friend',()=>{sendRequest(x);drawParty()}],
+          inClan(x)?['In clan ✓',null,true]:['Clan invite',()=>{
+            if(!save.clan){draft.mate=x;if(draft.mate2==x)draft.mate2=x=='PixelPete'?'FlipReset':'PixelPete';toast('Name your clan to invite '+x);return clanScreen()}
+            toast(x+' replaced '+save.clan.mate2+' as your 3v3 member');save.clan.mate2=x;keep();drawParty()}]],partyWin.list);
+      }
+    }else if(!online)needName();
+    else{
+      add(`<p>You are <b>${esc(save.name)}</b><br><span id="onl"></span><br><small>${save.away?'Appearing offline':save.pub?'Public profile':'Private profile'}</small></p>`);netStatus();btn('Connectivity',connectScreen);
+      const requests=netReqs().filter(r=>r.kind!='clan');
+      if(requests.length){head('Requests');for(const r of requests)who(r.name,'wants to be friends',()=>{btn('Accept',()=>netAnswer(r,true),'go');btn('Decline',()=>netAnswer(r,false))})}
+      const mine=[...netFriends()].sort((a,b)=>has(DIR.list,b)-has(DIR.list,a));
+      head(`Your friends (${mine.length})`);
+      if(!mine.length)add('<p>No friends yet. Add one below or from the Party tab.</p>');
+      for(const x of mine)who(x,has(DIR.list,x)?'● online':'offline or private',()=>{invite_(x);duel(x)});
+      const others=DIR.list.filter(x=>!has(netFriends(),x)).slice(0,30);
+      head(`Other players online (${others.length})`);
+      if(!others.length)add('<p>Nobody else with a public profile right now.</p>');
+      for(const x of others)who(x,'',()=>{invite_(x);duel(x);btn('Add',()=>netAsk(x,'friend'))});
+    }
+  }else{
+    if(!online)needName();
+    else{
+      const requests=netReqs().filter(r=>r.kind=='clan');
+      for(const r of requests)who(r.name,`invites you to <b style="color:${r.col}">${esc(r.clan)}</b>`,()=>{btn('Accept',()=>netAnswer(r,true),'go');btn('Decline',()=>netAnswer(r,false))});
+      if(save.joined)add(`<p>Your online clan: <b style="color:${save.joined.col}">${esc(save.joined.name)}</b> (led by ${esc(save.joined.owner)})</p>`);
+      if(save.joined||clanMates().length){
+        head('Clan chat');add(clanLog().map(l=>`<p><b>${esc(l.who)}</b> ${esc(l.text)}</p>`).join('')+'<input id="cc" maxlength="60" placeholder="Message your clan" aria-label="Message your clan" autocomplete="off">');
+        $('cc').value=draftText;$('cc').onkeydown=e=>{if(e.code=='Enter'){const t=e.target.value;e.target.value='';clanSay(t)}};
+        btn('Send',()=>{const t=$('cc').value;$('cc').value='';clanSay(t)},'go');
+        btn('Invite clan to party',()=>{for(const m of [...(save.joined?[save.joined.owner]:[]),...clanMates()])netInvite(m)},'',n&&!n.host);
+        if(save.joined)btn('Leave clan',()=>{netTell(save.joined.owner,{kind:'clan-left'},()=>{});delete save.joined;keep();drawParty()});
+        for(const m of clanMates())who(m,'clan member',()=>{invite_(m);btn('Remove',()=>{netTell(m,{kind:'clan-kick'},()=>{});save.netClanMates=clanMates().filter(x=>x!==m);keep();drawParty()})});
+      }
+      const pick=netFriends().filter(x=>!has(clanMates(),x));
+      head('Invite friends to your clan');
+      if(!pick.length)add('<p>Add friends first, then invite them here.</p>');
+      for(const x of pick)who(x,'',()=>btn('Clan invite',()=>netAsk(x,'clan'),'go'));
+    }
   }
   const now=$('fn')||$('pn');if(now&&typed)now.value=typed;
   if(at){const f=(held.id&&$(held.id))||[...box.querySelectorAll('button')].filter(b=>b.textContent==at)[nth];if(f)f.focus()}
@@ -2500,16 +2514,17 @@ function drawParty(){
 }
 /* ---------- who is online ---------- */
 // there is no server of our own: one open game holds a shared address and keeps the list of everyone else
-const DIRID=()=>NET_ID+'dir';
+const DIRID=()=>NET_ID+'dir2';
 const dirMe=()=>netSend(DIR.conn,{t:'me',name:netName(save.name),show:!!save.pub&&!save.away,r:save.pub&&!save.away?liveRanks():null});
 function dirSet(names){if(names.join('\n')!=DIR.list.join('\n')){DIR.list=names;drawParty()}}
 // real players' ranks: only those with a public profile are shared, and only while they have the game open
 const LIVE=[['rank','1v1'],['rank2','2v2'],['rank3','3v3'],['rank4','4v4'],['hs2','Half-split 2v2'],['hs3','Half-split 3v3'],['bc2','Ballchaser 2v2'],['bc3','Ballchaser 3v3']];
 const liveRanks=()=>Object.fromEntries(LIVE.map(([k])=>{const r=save[k];return[k,r&&r.placed>=PLACE?Math.round(r.pts):-1]}));
 const liveClean=r=>Object.fromEntries(LIVE.map(([k])=>{const v=r?r[k]:-1;return[k,Number.isFinite(v)&&v>=0?Math.min(9999,Math.round(v)):-1]}));
-let liveMode=2;
+let liveMode=-1;
 function liveScreen(){
   netGoOnline();
+  if(liveMode<0)liveMode=Math.max(0,[2,1,0,3,4,5,6,7].find(i=>liveRanks()[LIVE[i][0]]>=0)??2);
   const on=save.pub&&!save.away;
   const m=listScreen('Live leaderboard','Real players with the game open now',
     [...LIVE.map(([k,label],i)=>[(liveMode==i?'● ':'')+label,()=>{liveMode=i;liveScreen()}]),
@@ -2522,7 +2537,7 @@ function drawLive(){
   const k=LIVE[liveMode][0],on=save.pub&&!save.away,list=(DIR.board||[]).map(x=>({n:x.name,p:x.r[k]}));
   if(netKey(save.name).length>=3)list.push({n:save.name,p:liveRanks()[k],me:true});
   list.sort((a,b)=>b.p-a.p);
-  const note=netKey(save.name).length<3?'Choose a username (3 letters or more) to join.':!USER||USER.state!='ready'?'Connecting…':list.length<2?'No one else is sharing their rank right now.':'';
+  const note=netKey(save.name).length<3?'Choose a username (3 letters or more) to join.':USER&&USER.state=='taken'?'This username is already online somewhere else (another tab or device). Close that one, or use a different name.':USER&&USER.state=='error'?'Could not connect. Check your internet and reload.':!USER||USER.state!='ready'?'Connecting…':!on?'Others cannot see your rank. Press “Share my rank” to turn it on.':list.length<2?'No one else is sharing their rank right now.':'';
   wrap.innerHTML=list.map((x,i)=>`<div class="prow"><span>${x.p<0?'–':'#'+(i+1)+' '+badge(tierOf(x.p),'1.6em',divOf(x.p))} <b${x.me?' style="color:#ffd23a"':''}>${esc(x.n)}</b>${x.me?on?' (you)':' (you, hidden from others)':''}<small>${x.p<0?'Unranked':rankName(x.p)+' · '+x.p+' RP'}</small></span></div>`).join('')+(note?`<p>${note}</p>`:'')}
 function dirStop(){const{conn,hub}=DIR;DIR.conn=DIR.hub=null;DIR.board=[];if(conn)try{conn.close()}catch(e){}if(hub)try{hub.destroy()}catch(e){}dirSet([])}
 function dirTick(){
